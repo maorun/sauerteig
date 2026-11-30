@@ -10,10 +10,11 @@ Rules for this file:
 - Add one entry for each open item. Do not give an entry a status. Each entry in this file is open.
 - Remove an entry in the pull request that completes it.
 - Each entry names the code location, the goal and the acceptance test.
+- Each entry has an `Area` line with its tags. Write each tag in lowercase, and use a hyphen inside a tag, for example `tech-debt`. Separate the tags with a comma. Give each entry 2 to 4 tags. Write this line also for each new entry that you add or generate.
+- Use a tag that another entry in this file already uses. Add a new tag only for a subject that no tag covers. The Roadmap panel reads this line and filters the list by tag.
 - Each entry has a `Rank` line with the model, the total score, the four single scores and the effort size. See "Rules for ranking".
 - Put each entry in the priority that matches its total score. Order the entries inside a priority by total score, highest first.
 - Priority 1 is the exception. It holds critical bugs and has no score band.
-- Do not add area labels or category headers.
 
 ## Priority 1: Critical faults
 
