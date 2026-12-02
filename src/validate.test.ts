@@ -5,6 +5,7 @@ import {
   validateFedTime,
   validateInventory,
   validateInventoryForRefresh,
+  validateLeadHours,
   validateRatio,
   validateStart,
   validateTargetOrder,
@@ -38,6 +39,19 @@ describe('validateTemp', () => {
   it('rejects values outside the limits, empty and text', () => {
     for (const bad of ['3.9', '38.1', '', 'abc']) {
       expect(err(validateTemp(bad))).toBe('Temperatur muss zwischen 4 und 38 °C liegen.');
+    }
+  });
+});
+
+describe('validateLeadHours', () => {
+  it('accepts 0 and 48 hours', () => {
+    expect(validateLeadHours('0')).toEqual({ ok: true, value: 0 });
+    expect(validateLeadHours('2.5')).toEqual({ ok: true, value: 2.5 });
+    expect(validateLeadHours('48')).toEqual({ ok: true, value: 48 });
+  });
+  it('rejects negative, above 48, empty and text', () => {
+    for (const bad of ['-0.5', '48.5', '', 'abc']) {
+      expect(err(validateLeadHours(bad))).toBe('Anspringzeit muss zwischen 0 und 48 Std. liegen.');
     }
   });
 });

@@ -168,6 +168,53 @@ describe('calcTiming', () => {
     expect(t.peakHours).toBeLessThanOrEqual(96);
   });
 
+  it('accounts for continuous cooling from startTempC to targetTempC', () => {
+    const warm = calcTiming(r111, 20, 'rye-whole');
+    const cold = calcTiming(r111, 6, 'rye-whole');
+    const cooled = calcTiming(r111, 20, 'rye-whole', { targetTempC: 6, leadHours: 0 });
+    expect(cooled.doublingHours).toBeGreaterThan(warm.doublingHours);
+    expect(cooled.doublingHours).toBeLessThan(cold.doublingHours);
+    expect(cooled.peakHours).toBeGreaterThan(warm.peakHours);
+    expect(cooled.peakHours).toBeLessThan(cold.peakHours);
+    expect(cooled.refreshStartHours).toBeGreaterThan(cooled.peakHours);
+    expect(cooled.windowEndHours).toBeGreaterThan(cooled.refreshStartHours);
+    expect(cooled.rescueEndHours).toBeGreaterThan(cooled.windowEndHours);
+  });
+
+  it('accelerates peak when ambient leadHours precede cooling', () => {
+    const noLead = calcTiming(r111, 20, 'rye-whole', { targetTempC: 6, leadHours: 0 });
+    const withLead = calcTiming(r111, 20, 'rye-whole', { targetTempC: 6, leadHours: 2 });
+    expect(withLead.doublingHours).toBeLessThan(noLead.doublingHours);
+    expect(withLead.peakHours).toBeLessThan(noLead.peakHours);
+    expect(withLead.refreshStartHours).toBeLessThan(noLead.refreshStartHours);
+    expect(withLead.windowEndHours).toBeLessThan(noLead.windowEndHours);
+    expect(withLead.rescueEndHours).toBeLessThan(noLead.rescueEndHours);
+  });
+
+  it('handles continuous warming and milestones reached during leadHours', () => {
+    const warm = calcTiming(r111, 24, 'wheat-white');
+    const cold = calcTiming(r111, 6, 'wheat-white');
+    const warmed = calcTiming(r111, 6, 'wheat-white', { targetTempC: 24, leadHours: 0 });
+    expect(warmed.doublingHours).toBeGreaterThan(warm.doublingHours);
+    expect(warmed.peakHours).toBeGreaterThan(warm.peakHours);
+    expect(warmed.peakHours).toBeLessThan(cold.peakHours);
+    expect(warmed.rescueEndHours).toBeGreaterThan(warmed.windowEndHours);
+
+    const leadPeak = calcTiming(r111, 24, 'wheat-white', { targetTempC: 6, leadHours: 10 });
+    expect(leadPeak.doublingHours).toBeCloseTo(warm.doublingHours, 6);
+    expect(leadPeak.peakHours).toBeCloseTo(warm.peakHours, 6);
+    expect(leadPeak.refreshStartHours).toBeGreaterThan(leadPeak.peakHours);
+    expect(leadPeak.windowEndHours).toBeGreaterThan(leadPeak.refreshStartHours);
+    expect(leadPeak.rescueEndHours).toBeGreaterThan(leadPeak.windowEndHours);
+  });
+
+  it('rejects invalid cooling options and non-finite start temperature', () => {
+    expect(() => calcTiming(r111, NaN, 'wheat-white', { targetTempC: 6 })).toThrow(RangeError);
+    expect(() => calcTiming(r111, 20, 'wheat-white', { targetTempC: NaN })).toThrow(RangeError);
+    expect(() => calcTiming(r111, 20, 'wheat-white', { targetTempC: 6, leadHours: -1 })).toThrow(RangeError);
+    expect(() => calcTiming(r111, 20, 'wheat-white', { targetTempC: 6, leadHours: 49 })).toThrow(RangeError);
+  });
+
   it('is faster with high hydration, slower with low hydration', () => {
     const base = calcTiming(r111, 24).peakHours;
     expect(calcTiming({ flour: 1, water: 2, starter: 1 }, 24).peakHours).toBeLessThan(base);
@@ -528,24 +575,42 @@ describe('getDeadlineStatus', () => {
 
 describe('fridge storage plan', () => {
   const fed = new Date('2026-11-22T10:00:00Z');
-  it('offers the durations 2-3 days and 1 week', () => {
-    expect(FRIDGE_DURATIONS).toEqual(['short', 'week']);
+  it('offers the durations 2 days, 2-3 days, 4 days and 1 week', () => {
+    expect(FRIDGE_DURATIONS).toEqual(['twoDays', 'short', 'fourDays', 'week']);
+    expect(isFridgeDuration('twoDays')).toBe(true);
+    expect(isFridgeDuration('fourDays')).toBe(true);
     expect(isFridgeDuration('week')).toBe(true);
     expect(isFridgeDuration('month')).toBe(false);
     expect(isFridgeDuration('toString')).toBe(false);
   });
   it('recommends a richer ratio for the longer storage', () => {
+    const twoDays = FRIDGE_OPTIONS.twoDays.ratio;
     const short = FRIDGE_OPTIONS.short.ratio;
     const week = FRIDGE_OPTIONS.week.ratio;
+    expect(twoDays.starter / (twoDays.flour + twoDays.water + twoDays.starter)).toBeGreaterThan(
+      short.starter / (short.flour + short.water + short.starter),
+    );
     expect(short.starter / (short.flour + short.water + short.starter)).toBeGreaterThan(
       week.starter / (week.flour + week.water + week.starter),
     );
+  });
+  it('plans the 2-day storage with 1:1:1 and re-feed after 2 days', () => {
+    const plan = calcFridgePlan('twoDays', fed, 30);
+    expect(plan.ratio).toEqual({ flour: 1, water: 1, starter: 1 });
+    expect(plan.amounts).toEqual({ flour: 10, water: 10, starter: 10 });
+    expect(plan.nextFeed.toISOString()).toBe('2026-11-24T10:00:00.000Z');
   });
   it('plans the short storage with the re-feed after 3 days', () => {
     const plan = calcFridgePlan('short', fed, 150);
     expect(plan.ratio).toEqual({ flour: 2, water: 2, starter: 1 });
     expect(plan.amounts).toEqual({ flour: 60, water: 60, starter: 30 });
     expect(plan.nextFeed.toISOString()).toBe('2026-11-25T10:00:00.000Z');
+  });
+  it('plans the 4-day storage with 1:2:2 and re-feed after 4 days', () => {
+    const plan = calcFridgePlan('fourDays', fed, 50);
+    expect(plan.ratio).toEqual({ flour: 2, water: 2, starter: 1 });
+    expect(plan.amounts).toEqual({ flour: 20, water: 20, starter: 10 });
+    expect(plan.nextFeed.toISOString()).toBe('2026-11-26T10:00:00.000Z');
   });
   it('plans the week storage with the re-feed after 7 days', () => {
     const plan = calcFridgePlan('week', fed, 110);
@@ -600,16 +665,24 @@ describe('calcCombinedSchedule', () => {
 describe('parseTrackerInputs', () => {
   const valid = { flour: 1, water: 1, starter: 5, tempC: 20, totalG: 150 };
   const raw = (patch: Record<string, unknown> = {}): string => JSON.stringify({ ...valid, ...patch });
-  it('accepts valid stored values', () => {
-    expect(parseTrackerInputs(raw())).toEqual({ ratio: { flour: 1, water: 1, starter: 5 }, tempC: 20, totalG: 150 });
+  it('accepts valid stored values and defaults missing targetTempC and leadHours', () => {
+    expect(parseTrackerInputs(raw())).toEqual({
+      ratio: { flour: 1, water: 1, starter: 5 },
+      tempC: 20,
+      targetTempC: 20,
+      leadHours: 0,
+      totalG: 150,
+    });
   });
   it('round-trips through serializeTrackerInputs', () => {
-    const inputs = { ratio: { flour: 1, water: 2.5, starter: 0.05 }, tempC: 22.5, totalG: 320 };
+    const inputs = { ratio: { flour: 1, water: 2.5, starter: 0.05 }, tempC: 22.5, targetTempC: 6, leadHours: 2, totalG: 320 };
     expect(parseTrackerInputs(serializeTrackerInputs(inputs))).toEqual(inputs);
   });
   it('accepts the limits', () => {
     expect(parseTrackerInputs(raw({ tempC: MIN_TEMP_C }))?.tempC).toBe(MIN_TEMP_C);
     expect(parseTrackerInputs(raw({ tempC: MAX_TEMP_C }))?.tempC).toBe(MAX_TEMP_C);
+    expect(parseTrackerInputs(raw({ targetTempC: MIN_TEMP_C }))?.targetTempC).toBe(MIN_TEMP_C);
+    expect(parseTrackerInputs(raw({ leadHours: 48 }))?.leadHours).toBe(48);
     expect(parseTrackerInputs(raw({ starter: MAX_RATIO_PART }))?.ratio.starter).toBe(MAX_RATIO_PART);
     expect(parseTrackerInputs(raw({ totalG: MAX_TOTAL_G }))?.totalG).toBe(MAX_TOTAL_G);
   });
@@ -622,7 +695,7 @@ describe('parseTrackerInputs', () => {
     expect(parseTrackerInputs('{}')).toBeNull();
   });
   it('rejects non-numeric values', () => {
-    for (const key of Object.keys(valid)) {
+    for (const key of [...Object.keys(valid), 'targetTempC', 'leadHours']) {
       expect(parseTrackerInputs(raw({ [key]: '5' }))).toBeNull();
       expect(parseTrackerInputs(raw({ [key]: '' }))).toBeNull();
       expect(parseTrackerInputs(raw({ [key]: null }))).toBeNull();
@@ -635,6 +708,9 @@ describe('parseTrackerInputs', () => {
     expect(parseTrackerInputs(raw({ starter: MAX_RATIO_PART + 1 }))).toBeNull();
     expect(parseTrackerInputs(raw({ tempC: MIN_TEMP_C - 0.5 }))).toBeNull();
     expect(parseTrackerInputs(raw({ tempC: MAX_TEMP_C + 0.5 }))).toBeNull();
+    expect(parseTrackerInputs(raw({ targetTempC: MIN_TEMP_C - 0.5 }))).toBeNull();
+    expect(parseTrackerInputs(raw({ leadHours: -0.5 }))).toBeNull();
+    expect(parseTrackerInputs(raw({ leadHours: 49 }))).toBeNull();
     expect(parseTrackerInputs(raw({ totalG: 0 }))).toBeNull();
     expect(parseTrackerInputs(raw({ totalG: MAX_TOTAL_G + 1 }))).toBeNull();
     expect(parseTrackerInputs('{"flour":1,"water":1,"starter":1e999,"tempC":20,"totalG":150}')).toBeNull();

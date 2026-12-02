@@ -1,5 +1,6 @@
 import {
   MAX_INVENTORY_G,
+  MAX_LEAD_HOURS,
   MAX_RATIO_PART,
   MAX_TEMP_C,
   MAX_TOTAL_G,
@@ -29,6 +30,14 @@ export function validateTemp(value: string): Validated<number> {
     return fail(`Temperatur muss zwischen ${MIN_TEMP_C} und ${MAX_TEMP_C} °C liegen.`);
   }
   return ok(temp);
+}
+
+export function validateLeadHours(value: string): Validated<number> {
+  const hours = Number(value);
+  if (!Number.isFinite(hours) || value.trim() === '' || hours < 0 || hours > MAX_LEAD_HOURS) {
+    return fail(`Anspringzeit muss zwischen 0 und ${MAX_LEAD_HOURS} Std. liegen.`);
+  }
+  return ok(hours);
 }
 
 export function validateTotal(value: string): Validated<number> {

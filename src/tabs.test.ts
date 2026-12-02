@@ -38,7 +38,7 @@ describe('index.html structure', () => {
   });
   it('has a starter inventory card with warning in the tracker panel', () => {
     const tracker = panel('tracker');
-    for (const id of ['inv-grams', 'inv-flour', 'inv-time', 'inv-warning', 'btn-inv-refreshed']) {
+    for (const id of ['inv-grams', 'inv-flour', 'inv-time', 'inv-warning', 'btn-inv-refreshed', 'target-temp', 'lead-hours', 's-lead']) {
       expect(tracker).toContain(`id="${id}"`);
     }
   });
@@ -48,8 +48,10 @@ describe('index.html structure', () => {
     for (const id of ['f-duration', 'f-fed', 'f-total', 'f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-next']) {
       expect(fridge).toContain(`id="${id}"`);
     }
-    expect(fridge).toContain('value="short"');
-    expect(fridge).toContain('value="week"');
+    const durationSelect = fridge.match(/<select\s+id="f-duration"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? '';
+    const optionValues = [...durationSelect.matchAll(/<option\b[^>]*value="([^"]+)"/g)].map((m) => m[1]);
+    expect(optionValues).toEqual(['twoDays', 'short', 'fourDays', 'week']);
+    expect(durationSelect).toMatch(/<option\b[^>]*value="short"[^>]*\bselected\b/);
     expect(fridge).not.toContain('id="form"');
     expect(panel('tracker')).not.toContain('f-duration');
   });
