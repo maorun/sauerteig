@@ -45,7 +45,7 @@ describe('index.html structure', () => {
   it('has a fridge panel with duration select, re-feed output and no tracker form', () => {
     const fridge = panel('fridge');
     expect(html).toMatch(/id="panel-fridge"[^>]*\bhidden\b/);
-    for (const id of ['f-duration', 'f-fed', 'f-total', 'f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-next']) {
+    for (const id of ['f-duration', 'f-fed', 'f-total', 'f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-cool', 'f-next']) {
       expect(fridge).toContain(`id="${id}"`);
     }
     const durationSelect = fridge.match(/<select\s+id="f-duration"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? '';

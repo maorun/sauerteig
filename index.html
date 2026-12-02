@@ -205,7 +205,7 @@
       <div id="panel-fridge" class="panel" role="tabpanel" aria-labelledby="tab-fridge" hidden>
       <section class="card" aria-labelledby="h-fridge">
         <h2 id="h-fridge">Kühlschranklagerung</h2>
-        <p class="muted">Gilt für 4–6 °C. Vor dem Kühlen füttern, dann sofort in den Kühlschrank stellen.</p>
+        <p class="muted">Gilt für 4–6 °C. Nach dem Füttern 1–2 Std. bei Raumtemperatur anspringen lassen, dann in den Kühlschrank stellen.</p>
         <form id="fridge-form" class="target-form" novalidate>
           <label>Lagerdauer
             <select id="f-duration">
@@ -230,6 +230,7 @@
           <div><dt>ASG</dt><dd id="f-starter">–</dd></div>
         </dl>
         <ul class="schedule">
+          <li><span>In den Kühlschrank ab</span><time id="f-cool"></time></li>
           <li class="deadline-row"><span>Nächstes Füttern spätestens</span><time id="f-next"></time></li>
         </ul>
       </section>

@@ -485,6 +485,8 @@ export type FridgeDuration = 'twoDays' | 'short' | 'fourDays' | 'week';
 export interface FridgeOption {
   /** Days until the starter needs the next refreshment. */
   days: number;
+  /** Ambient lead time (hours) before moving the jar into the fridge. */
+  leadHours: number;
   /** Ratio flour : water : starter. More fresh flour and water give the culture food for a longer pause. */
   ratio: Ratio;
 }
@@ -494,10 +496,10 @@ export const FRIDGE_MIN_TEMP_C = 4;
 export const FRIDGE_MAX_TEMP_C = 6;
 
 export const FRIDGE_OPTIONS: Readonly<Record<FridgeDuration, FridgeOption>> = {
-  twoDays: { days: 2, ratio: { flour: 1, water: 1, starter: 1 } },
-  short: { days: 3, ratio: { flour: 2, water: 2, starter: 1 } },
-  fourDays: { days: 4, ratio: { flour: 2, water: 2, starter: 1 } },
-  week: { days: 7, ratio: { flour: 5, water: 5, starter: 1 } },
+  twoDays: { days: 2, leadHours: 1.5, ratio: { flour: 1, water: 1, starter: 1 } },
+  short: { days: 3, leadHours: 1.5, ratio: { flour: 2, water: 2, starter: 1 } },
+  fourDays: { days: 4, leadHours: 1.5, ratio: { flour: 2, water: 2, starter: 1 } },
+  week: { days: 7, leadHours: 1, ratio: { flour: 5, water: 5, starter: 1 } },
 };
 
 export const FRIDGE_DURATIONS: readonly FridgeDuration[] = Object.keys(FRIDGE_OPTIONS) as FridgeDuration[];
@@ -511,22 +513,28 @@ export interface FridgePlan {
   ratio: Ratio;
   /** Amounts for the requested total, rounded to whole grams. */
   amounts: Amounts;
+  /** Ambient lead time (hours) before chilling. */
+  leadHours: number;
+  /** Time to move the jar into the fridge after ambient lead time. */
+  coolAt: Date;
   /** Latest time for the next refreshment. */
   nextFeed: Date;
 }
 
 /**
- * Plans the feeding before cold storage at 4..6 °C and the latest date of the next refreshment.
+ * Plans the feeding, ambient lead time, and cold storage at 4..6 °C.
  * The storage lasts a fixed number of 24 h blocks, so a daylight saving change shifts the local clock time.
  */
 export function calcFridgePlan(duration: FridgeDuration, fedAt: Date, total: number): FridgePlan {
   if (!isFridgeDuration(duration)) throw new RangeError(`unknown fridge duration: ${String(duration)}`);
   if (Number.isNaN(fedAt.getTime())) throw new RangeError('fedAt must be a valid date');
-  const { days, ratio } = FRIDGE_OPTIONS[duration];
+  const { days, leadHours, ratio } = FRIDGE_OPTIONS[duration];
   return {
     duration,
     ratio: { ...ratio },
     amounts: calcAmounts(ratio, total),
+    leadHours,
+    coolAt: new Date(fedAt.getTime() + leadHours * 3_600_000),
     nextFeed: new Date(fedAt.getTime() + days * 24 * 3_600_000),
   };
 }
