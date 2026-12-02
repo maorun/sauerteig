@@ -30,6 +30,7 @@ import {
   type TargetOption,
 } from './calc';
 import { createNotifier, type WorkerMessage } from './notify';
+import { buildChartData, renderChartSvg } from './chart';
 import { nextTab, TAB_NAMES, type TabName } from './tabs';
 import {
   validateAmounts,
@@ -287,6 +288,7 @@ function showError(msg: string | null): void {
   $('countdown').textContent = '–';
   $('deadline').textContent = '–';
   delete $('deadline').dataset.level;
+  $('verlauf-chart').innerHTML = '';
 }
 
 function render(): void {
@@ -338,8 +340,14 @@ function render(): void {
   $('s-fridge-short').textContent = fmtDateTime.format(toFridge.fridgeEnd);
   $('s-fridge-week').textContent = fmtDateTime.format(calcCombinedSchedule(schedule, 'week').fridgeEnd);
 
+  let lastChartMinute = NaN;
   const update = (): void => {
     const elapsed = (Date.now() - start.getTime()) / 3_600_000;
+    const chartMinute = Math.floor(elapsed * 60);
+    if (chartMinute !== lastChartMinute) {
+      lastChartMinute = chartMinute;
+      $('verlauf-chart').innerHTML = renderChartSvg(buildChartData(timing, temp, targetTemp, leadHours, elapsed));
+    }
     const phase = getPhase(elapsed, timing);
     // Write only on change, so the live region does not announce the same phase each second.
     if ($('phase-name').dataset.phase !== phase.name) {
