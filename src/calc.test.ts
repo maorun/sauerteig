@@ -598,24 +598,32 @@ describe('fridge storage plan', () => {
     const plan = calcFridgePlan('twoDays', fed, 30);
     expect(plan.ratio).toEqual({ flour: 1, water: 1, starter: 1 });
     expect(plan.amounts).toEqual({ flour: 10, water: 10, starter: 10 });
+    expect(plan.leadHours).toBe(1.5);
+    expect(plan.coolAt.toISOString()).toBe('2026-11-22T11:30:00.000Z');
     expect(plan.nextFeed.toISOString()).toBe('2026-11-24T10:00:00.000Z');
   });
   it('plans the short storage with the re-feed after 3 days', () => {
     const plan = calcFridgePlan('short', fed, 150);
     expect(plan.ratio).toEqual({ flour: 2, water: 2, starter: 1 });
     expect(plan.amounts).toEqual({ flour: 60, water: 60, starter: 30 });
+    expect(plan.leadHours).toBe(1.5);
+    expect(plan.coolAt.toISOString()).toBe('2026-11-22T11:30:00.000Z');
     expect(plan.nextFeed.toISOString()).toBe('2026-11-25T10:00:00.000Z');
   });
   it('plans the 4-day storage with 1:2:2 and re-feed after 4 days', () => {
     const plan = calcFridgePlan('fourDays', fed, 50);
     expect(plan.ratio).toEqual({ flour: 2, water: 2, starter: 1 });
     expect(plan.amounts).toEqual({ flour: 20, water: 20, starter: 10 });
+    expect(plan.leadHours).toBe(1.5);
+    expect(plan.coolAt.toISOString()).toBe('2026-11-22T11:30:00.000Z');
     expect(plan.nextFeed.toISOString()).toBe('2026-11-26T10:00:00.000Z');
   });
   it('plans the week storage with the re-feed after 7 days', () => {
     const plan = calcFridgePlan('week', fed, 110);
     expect(plan.ratio).toEqual({ flour: 5, water: 5, starter: 1 });
     expect(plan.amounts).toEqual({ flour: 50, water: 50, starter: 10 });
+    expect(plan.leadHours).toBe(1);
+    expect(plan.coolAt.toISOString()).toBe('2026-11-22T11:00:00.000Z');
     expect(plan.nextFeed.toISOString()).toBe('2026-11-29T10:00:00.000Z');
   });
   it('keeps the amounts adding up to the total', () => {

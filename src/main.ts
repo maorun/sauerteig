@@ -577,7 +577,7 @@ const fDurationEl = $<HTMLSelectElement>('f-duration');
 const fFedEl = $<HTMLInputElement>('f-fed');
 const fTotalEl = $<HTMLInputElement>('f-total');
 const fErrorEl = $('f-error');
-const F_OUTPUT_IDS = ['f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-next'];
+const F_OUTPUT_IDS = ['f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-cool', 'f-next'];
 
 function renderFridge(): void {
   const fail = (msg: string): void => {
@@ -602,6 +602,7 @@ function renderFridge(): void {
   $('f-flour').textContent = `${plan.amounts.flour} g`;
   $('f-water').textContent = `${plan.amounts.water} g`;
   $('f-starter').textContent = `${plan.amounts.starter} g`;
+  $('f-cool').textContent = `${fmtTime.format(plan.coolAt)} (${fmtDuration(plan.leadHours)})`;
   $('f-next').textContent = fmtDateTime.format(plan.nextFeed);
 }
 
