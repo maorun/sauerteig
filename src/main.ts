@@ -5,11 +5,14 @@ import {
   calcTargetOptions,
   calcTiming,
   DEFAULT_FLOUR,
+  DEFAULT_TRACKER_GOAL,
   FLOUR_LABELS,
   calcCombinedSchedule,
   calcFridgePlan,
   isFridgeDuration,
+  isTrackerGoal,
   type FridgeDuration,
+  type TrackerGoal,
   isFlourType,
   checkStarterSupply,
   parseTrackerInputs,
@@ -18,6 +21,7 @@ import {
   parseStarterInventory,
   serializeStarterInventory,
   getDeadlineStatus,
+  getGoalProgress,
   getPhase,
   splitHours,
   type FlourType,
@@ -105,6 +109,7 @@ const targetTempEl = $<HTMLInputElement>('target-temp');
 const leadHoursEl = $<HTMLInputElement>('lead-hours');
 const totalEl = $<HTMLInputElement>('total');
 const startEl = $<HTMLInputElement>('start');
+const trackerGoalEl = $<HTMLSelectElement>('tracker-goal');
 const errorEl = $('error');
 
 // Storage can throw in private or blocked modes. The app then runs without persistence.
@@ -149,6 +154,7 @@ if (savedTracker) {
   targetTempEl.value = String(savedTracker.targetTempC);
   leadHoursEl.value = String(savedTracker.leadHours);
   totalEl.value = String(savedTracker.totalG);
+  trackerGoalEl.value = savedTracker.goal;
 }
 
 // --- Starter inventory ---
@@ -308,8 +314,9 @@ function render(): void {
   const targetTemp = targetTempResult.value;
   const leadHours = leadResult.value;
   const total = totalResult.value;
+  const goal: TrackerGoal = isTrackerGoal(trackerGoalEl.value) ? trackerGoalEl.value : DEFAULT_TRACKER_GOAL;
   // Only a valid set gets stored, so a half-typed value never replaces the last good one.
-  store.set(serializeTrackerInputs({ ratio, tempC: temp, targetTempC: targetTemp, leadHours, totalG: total }), TRACKER_KEY);
+  store.set(serializeTrackerInputs({ ratio, tempC: temp, targetTempC: targetTemp, leadHours, totalG: total, goal }), TRACKER_KEY);
   const startResult = validateStart(startEl.value);
   if (!startResult.ok) return showError(startResult.error);
   const start = startResult.value;
@@ -354,16 +361,18 @@ function render(): void {
       $('phase-name').textContent = PHASE_LABEL[phase.name];
       $('phase-name').dataset.phase = phase.name;
     }
-    const pct = Math.round(phase.progress * 100);
+    const pct = Math.round(getGoalProgress(elapsed, timing, goal) * 100);
     $('bar').setAttribute('aria-valuenow', String(pct));
     $('bar-fill').style.width = `${pct}%`;
-    const toPeak = timing.peakHours - elapsed;
+    const targetHours = goal === 'end' ? timing.windowEndHours : timing.peakHours;
+    const targetLabel = goal === 'end' ? 'Ende' : 'Peak';
+    const toTarget = targetHours - elapsed;
     $('countdown').textContent =
       elapsed < 0
         ? `Start in ${fmtDuration(-elapsed)}`
-        : toPeak > 0
-          ? `Noch ${fmtDuration(toPeak)} bis Peak`
-          : `Peak vor ${fmtDuration(-toPeak)} erreicht`;
+        : toTarget > 0
+          ? `Noch ${fmtDuration(toTarget)} bis ${targetLabel}`
+          : `${targetLabel} vor ${fmtDuration(-toTarget)} erreicht`;
     const deadline = getDeadlineStatus(elapsed, timing);
     const deadlineEl = $('deadline');
     deadlineEl.dataset.level = deadline.level;

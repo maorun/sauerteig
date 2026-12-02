@@ -38,7 +38,7 @@ describe('index.html structure', () => {
   });
   it('has a starter inventory card with warning in the tracker panel', () => {
     const tracker = panel('tracker');
-    for (const id of ['inv-grams', 'inv-flour', 'inv-time', 'inv-warning', 'btn-inv-refreshed', 'target-temp', 'lead-hours', 's-lead', 'verlauf-chart']) {
+    for (const id of ['inv-grams', 'inv-flour', 'inv-time', 'inv-warning', 'btn-inv-refreshed', 'target-temp', 'lead-hours', 'tracker-goal', 's-lead', 'verlauf-chart']) {
       expect(tracker).toContain(`id="${id}"`);
     }
   });
