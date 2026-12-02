@@ -7,6 +7,8 @@ import {
   isFridgeDuration,
   buildSchedule,
   getDeadlineStatus,
+  getGoalProgress,
+  isTrackerGoal,
   checkStarterSupply,
   parseInventoryGrams,
   parseStarterInventory,
@@ -673,17 +675,18 @@ describe('calcCombinedSchedule', () => {
 describe('parseTrackerInputs', () => {
   const valid = { flour: 1, water: 1, starter: 5, tempC: 20, totalG: 150 };
   const raw = (patch: Record<string, unknown> = {}): string => JSON.stringify({ ...valid, ...patch });
-  it('accepts valid stored values and defaults missing targetTempC and leadHours', () => {
+  it('accepts valid stored values and defaults missing targetTempC, leadHours, and goal', () => {
     expect(parseTrackerInputs(raw())).toEqual({
       ratio: { flour: 1, water: 1, starter: 5 },
       tempC: 20,
       targetTempC: 20,
       leadHours: 0,
       totalG: 150,
+      goal: 'peak',
     });
   });
   it('round-trips through serializeTrackerInputs', () => {
-    const inputs = { ratio: { flour: 1, water: 2.5, starter: 0.05 }, tempC: 22.5, targetTempC: 6, leadHours: 2, totalG: 320 };
+    const inputs = { ratio: { flour: 1, water: 2.5, starter: 0.05 }, tempC: 22.5, targetTempC: 6, leadHours: 2, totalG: 320, goal: 'end' as const };
     expect(parseTrackerInputs(serializeTrackerInputs(inputs))).toEqual(inputs);
   });
   it('accepts the limits', () => {
@@ -719,9 +722,30 @@ describe('parseTrackerInputs', () => {
     expect(parseTrackerInputs(raw({ targetTempC: MIN_TEMP_C - 0.5 }))).toBeNull();
     expect(parseTrackerInputs(raw({ leadHours: -0.5 }))).toBeNull();
     expect(parseTrackerInputs(raw({ leadHours: 49 }))).toBeNull();
+    expect(parseTrackerInputs(raw({ goal: 'other' }))).toBeNull();
+    expect(parseTrackerInputs(raw({ goal: null }))).toBeNull();
     expect(parseTrackerInputs(raw({ totalG: 0 }))).toBeNull();
     expect(parseTrackerInputs(raw({ totalG: MAX_TOTAL_G + 1 }))).toBeNull();
     expect(parseTrackerInputs('{"flour":1,"water":1,"starter":1e999,"tempC":20,"totalG":150}')).toBeNull();
+  });
+});
+
+describe('tracker goal progress', () => {
+  const timing = calcTiming({ flour: 1, water: 1, starter: 1 }, 24, 'wheat-white');
+  it('validates TrackerGoal values', () => {
+    expect(isTrackerGoal('peak')).toBe(true);
+    expect(isTrackerGoal('end')).toBe(true);
+    expect(isTrackerGoal('other')).toBe(false);
+    expect(isTrackerGoal(null)).toBe(false);
+  });
+  it('computes progress toward peakHours or windowEndHours clamped to 0..1', () => {
+    expect(getGoalProgress(-1, timing, 'peak')).toBe(0);
+    expect(getGoalProgress(timing.peakHours * 0.5, timing, 'peak')).toBeCloseTo(0.5, 6);
+    expect(getGoalProgress(timing.peakHours, timing, 'peak')).toBe(1);
+    expect(getGoalProgress(timing.peakHours, timing, 'end')).toBeLessThan(1);
+    expect(getGoalProgress(timing.windowEndHours * 0.5, timing, 'end')).toBeCloseTo(0.5, 6);
+    expect(getGoalProgress(timing.windowEndHours, timing, 'end')).toBe(1);
+    expect(getGoalProgress(timing.rescueEndHours, timing, 'end')).toBe(1);
   });
 });
 

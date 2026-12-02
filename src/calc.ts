@@ -37,6 +37,18 @@ export type FlourType = 'rye-whole' | 'rye' | 'wheat-whole' | 'spelt' | 'wheat-w
 
 export type PhaseName = 'lag' | 'growth' | 'peak' | 'decline' | 'refresh' | 'rescue' | 'over';
 
+export type TrackerGoal = 'peak' | 'end';
+export const DEFAULT_TRACKER_GOAL: TrackerGoal = 'peak';
+
+export function isTrackerGoal(value: unknown): value is TrackerGoal {
+  return value === 'peak' || value === 'end';
+}
+
+export function getGoalProgress(elapsedHours: number, timing: Timing, goal: TrackerGoal): number {
+  const targetHours = goal === 'end' ? timing.windowEndHours : timing.peakHours;
+  return Math.min(1, Math.max(0, elapsedHours / targetHours));
+}
+
 export interface Phase {
   name: PhaseName;
   /** Progress 0..1 on the way to the peak. */
@@ -435,6 +447,7 @@ export interface TrackerInputs {
   targetTempC: number;
   leadHours: number;
   totalG: number;
+  goal: TrackerGoal;
 }
 
 /** Parses stored tracker inputs. Returns null for missing, corrupt or out-of-range data, so the caller keeps its defaults. */
@@ -447,7 +460,7 @@ export function parseTrackerInputs(raw: string | null): TrackerInputs | null {
     return null;
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
-  const { flour, water, starter, tempC, targetTempC, leadHours, totalG } = data as Record<string, unknown>;
+  const { flour, water, starter, tempC, targetTempC, leadHours, totalG, goal } = data as Record<string, unknown>;
   const isPart = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= MAX_RATIO_PART;
   const isTemp = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= MIN_TEMP_C && n <= MAX_TEMP_C;
   if (!isPart(flour) || !isPart(water) || !isPart(starter)) return null;
@@ -459,12 +472,14 @@ export function parseTrackerInputs(raw: string | null): TrackerInputs | null {
   if (typeof resolvedLead !== 'number' || !Number.isFinite(resolvedLead) || resolvedLead < 0 || resolvedLead > MAX_LEAD_HOURS) {
     return null;
   }
-  return { ratio: { flour, water, starter }, tempC, targetTempC: resolvedTarget, leadHours: resolvedLead, totalG };
+  const resolvedGoal = goal === undefined ? DEFAULT_TRACKER_GOAL : goal;
+  if (!isTrackerGoal(resolvedGoal)) return null;
+  return { ratio: { flour, water, starter }, tempC, targetTempC: resolvedTarget, leadHours: resolvedLead, totalG, goal: resolvedGoal };
 }
 
 export function serializeTrackerInputs(inputs: TrackerInputs): string {
-  const { ratio, tempC, targetTempC, leadHours, totalG } = inputs;
-  return JSON.stringify({ flour: ratio.flour, water: ratio.water, starter: ratio.starter, tempC, targetTempC, leadHours, totalG });
+  const { ratio, tempC, targetTempC, leadHours, totalG, goal } = inputs;
+  return JSON.stringify({ flour: ratio.flour, water: ratio.water, starter: ratio.starter, tempC, targetTempC, leadHours, totalG, goal });
 }
 
 export interface SupplyCheck {
