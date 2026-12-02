@@ -36,6 +36,7 @@ import {
   validateFedTime,
   validateInventory,
   validateInventoryForRefresh,
+  validateLeadHours,
   validateRatio,
   validateStart,
   validateTargetOrder,
@@ -99,6 +100,8 @@ const ratioFlourEl = $<HTMLInputElement>('ratio-flour');
 const ratioWaterEl = $<HTMLInputElement>('ratio-water');
 const ratioStarterEl = $<HTMLInputElement>('ratio-starter');
 const tempEl = $<HTMLInputElement>('temp');
+const targetTempEl = $<HTMLInputElement>('target-temp');
+const leadHoursEl = $<HTMLInputElement>('lead-hours');
 const totalEl = $<HTMLInputElement>('total');
 const startEl = $<HTMLInputElement>('start');
 const errorEl = $('error');
@@ -142,6 +145,8 @@ if (savedTracker) {
   ratioWaterEl.value = String(savedTracker.ratio.water);
   ratioStarterEl.value = String(savedTracker.ratio.starter);
   tempEl.value = String(savedTracker.tempC);
+  targetTempEl.value = String(savedTracker.targetTempC);
+  leadHoursEl.value = String(savedTracker.leadHours);
   totalEl.value = String(savedTracker.totalG);
 }
 
@@ -265,7 +270,7 @@ notifyBtn.addEventListener('click', () => {
     .catch(() => updateNotifyUi());
 });
 
-const OUTPUT_IDS = ['o-flour', 'o-water', 'o-starter', 'o-doubling', 'o-peak', 's-start', 's-peak', 's-end', 's-rescue', 's-stable', 's-fridge-short', 's-fridge-week'];
+const OUTPUT_IDS = ['o-flour', 'o-water', 'o-starter', 'o-doubling', 'o-peak', 's-start', 's-lead', 's-peak', 's-end', 's-rescue', 's-stable', 's-fridge-short', 's-fridge-week'];
 
 function showError(msg: string | null): void {
   errorEl.hidden = msg === null;
@@ -290,13 +295,19 @@ function render(): void {
   if (!ratioResult.ok) return showError(ratioResult.error);
   const tempResult = validateTemp(tempEl.value);
   if (!tempResult.ok) return showError(tempResult.error);
+  const targetTempResult = validateTemp(targetTempEl.value);
+  if (!targetTempResult.ok) return showError(targetTempResult.error);
+  const leadResult = validateLeadHours(leadHoursEl.value);
+  if (!leadResult.ok) return showError(leadResult.error);
   const totalResult = validateTotal(totalEl.value);
   if (!totalResult.ok) return showError(totalResult.error);
   const ratio = ratioResult.value;
   const temp = tempResult.value;
+  const targetTemp = targetTempResult.value;
+  const leadHours = leadResult.value;
   const total = totalResult.value;
   // Only a valid set gets stored, so a half-typed value never replaces the last good one.
-  store.set(serializeTrackerInputs({ ratio, tempC: temp, totalG: total }), TRACKER_KEY);
+  store.set(serializeTrackerInputs({ ratio, tempC: temp, targetTempC: targetTemp, leadHours, totalG: total }), TRACKER_KEY);
   const startResult = validateStart(startEl.value);
   if (!startResult.ok) return showError(startResult.error);
   const start = startResult.value;
@@ -306,7 +317,7 @@ function render(): void {
   const amountsResult = validateAmounts(amounts);
   if (!amountsResult.ok) return showError(amountsResult.error);
   updateSupplyWarning(amounts.starter);
-  const timing = calcTiming(ratio, temp, getFlour(flourEl));
+  const timing = calcTiming(ratio, temp, getFlour(flourEl), { targetTempC: targetTemp, leadHours });
   const schedule = buildSchedule(start, timing);
   syncNotifications(start, timing);
 
@@ -316,6 +327,8 @@ function render(): void {
   $('o-doubling').textContent = fmtDuration(timing.doublingHours);
   $('o-peak').textContent = fmtDuration(timing.peakHours);
   $('s-start').textContent = fmtTime.format(schedule.start);
+  const leadEnd = new Date(schedule.start.getTime() + leadHours * 3_600_000);
+  $('s-lead').textContent = leadHours === 0 ? `${fmtTime.format(schedule.start)} (sofort)` : `${fmtTime.format(leadEnd)} (${fmtDuration(leadHours)})`;
   $('s-peak').textContent = fmtTime.format(schedule.peak);
   $('s-end').textContent = fmtTime.format(schedule.windowEnd);
   $('s-rescue').textContent = fmtTime.format(schedule.rescueEnd);
@@ -535,6 +548,8 @@ tBodyEl.addEventListener('click', (e) => {
   ratioWaterEl.value = '1';
   ratioStarterEl.value = String(Number(o.starterShare.toPrecision(6)));
   tempEl.value = String(o.tempC);
+  targetTempEl.value = String(o.tempC);
+  leadHoursEl.value = '0';
   totalEl.value = tTotalEl.value;
   // The tracker starts at the chosen start time, so its peak matches the target time.
   startEl.value = toLocalInput(tStartUsed);

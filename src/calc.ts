@@ -57,6 +57,10 @@ export const COLD_TEMP_THRESHOLD_C = 12;
 export const COLD_TEMP_STEP_C = 2.1;
 export const MIN_TEMP_C = 4;
 export const MAX_TEMP_C = 38;
+/** Exponential cooling/warming time constant in hours (Newton's law of cooling for a small jar). */
+export const COOLING_TAU_H = 0.8;
+/** Upper bound for the ambient lead time before the temperature transition starts. */
+export const MAX_LEAD_HOURS = 48;
 /** Peak lies at the point where the volume has tripled (log2(3) doublings). */
 const PEAK_DOUBLINGS = Math.log2(3);
 /** The decline after the peak lasts as long as the rise, so the refresh window starts at 2 × peak time. */
@@ -138,11 +142,84 @@ export function doublingTimeHours(tempC: number): number {
   return REF_DOUBLING_H * Math.pow(2, (REF_TEMP_C - t) / TEMP_STEP_C);
 }
 
-export function calcTiming(ratio: Ratio, tempC: number, flour: FlourType = DEFAULT_FLOUR): Timing {
+export interface TimingOptions {
+  /** Target temperature (°C) after leadHours. Defaults to the start temperature. */
+  targetTempC?: number;
+  /** Ambient lead time (hours) at the start temperature before cooling/warming begins. */
+  leadHours?: number;
+}
+
+function clampTemp(tempC: number): number {
+  return Math.min(MAX_TEMP_C, Math.max(MIN_TEMP_C, tempC));
+}
+
+/**
+ * Integrates base doublings through an ambient lead phase followed by an exponential
+ * temperature transition toward targetTempC, then solves analytically once converged.
+ */
+function integrateMilestones(
+  targets: readonly number[],
+  startTempC: number,
+  targetTempC: number,
+  leadHours: number,
+): number[] {
+  const results = new Array<number>(targets.length);
+  const startBase = doublingTimeHours(startTempC);
+  const targetBase = doublingTimeHours(targetTempC);
+  let idx = 0;
+  let progress = 0;
+
+  if (leadHours > 0) {
+    const leadProgress = leadHours / startBase;
+    while (idx < targets.length && targets[idx] <= leadProgress) {
+      results[idx] = targets[idx] * startBase;
+      idx++;
+    }
+    progress = leadProgress;
+  }
+
+  let t = leadHours;
+  const dt = 0.05;
+  const maxCoolingEnd = leadHours + 12 * COOLING_TAU_H;
+  while (idx < targets.length && t < maxCoolingEnd) {
+    const midDt = t + dt * 0.5 - leadHours;
+    const temp = targetTempC + (startTempC - targetTempC) * Math.exp(-midDt / COOLING_TAU_H);
+    const rate = 1 / doublingTimeHours(temp);
+    const nextProgress = progress + dt * rate;
+    while (idx < targets.length && targets[idx] <= nextProgress) {
+      results[idx] = t + (targets[idx] - progress) / rate;
+      idx++;
+    }
+    progress = nextProgress;
+    t += dt;
+  }
+
+  while (idx < targets.length) {
+    results[idx] = t + (targets[idx] - progress) * targetBase;
+    idx++;
+  }
+  return results;
+}
+
+export function calcTiming(
+  ratio: Ratio,
+  tempC: number,
+  flour: FlourType = DEFAULT_FLOUR,
+  options: TimingOptions = {},
+): Timing {
   assertPositive(ratio.flour, 'flour');
   assertPositive(ratio.water, 'water');
   assertPositive(ratio.starter, 'starter');
-  const base = doublingTimeHours(tempC);
+  if (!Number.isFinite(tempC)) throw new RangeError('tempC must be a finite number');
+  const startTempC = clampTemp(tempC);
+  const rawTarget = options.targetTempC ?? startTempC;
+  if (!Number.isFinite(rawTarget)) throw new RangeError('targetTempC must be a finite number');
+  const targetTempC = clampTemp(rawTarget);
+  const leadHours = options.leadHours ?? 0;
+  if (!Number.isFinite(leadHours) || leadHours < 0 || leadHours > MAX_LEAD_HOURS) {
+    throw new RangeError(`leadHours must be between 0 and ${MAX_LEAD_HOURS}`);
+  }
+
   const sum = ratio.flour + ratio.water + ratio.starter;
   // Starter fraction of the new mix; 1/3 is the reference (1:1:1).
   // More starter = more culture = faster, less starter = slower.
@@ -153,16 +230,33 @@ export function calcTiming(ratio: Ratio, tempC: number, flour: FlourType = DEFAU
   // Hydration (water / flour): wetter dough ferments a little faster.
   const hydration = ratio.water / ratio.flour;
   const hydrationFactor = Math.min(1.25, Math.max(0.8, 1 - 0.15 * Math.log2(hydration)));
-  const peakHours = base * PEAK_DOUBLINGS * starterFactor * hydrationFactor * flourSpeedFactor(flour);
-  const refreshStartHours = peakHours * REFRESH_START_FACTOR;
-  const windowEndHours = refreshStartHours + peakHours * REFRESH_WINDOW_FACTOR;
-  return {
-    doublingHours: peakHours / PEAK_DOUBLINGS,
-    peakHours,
-    refreshStartHours,
-    windowEndHours,
-    rescueEndHours: windowEndHours + base * RESCUE_DOUBLINGS,
-  };
+  const scale = starterFactor * hydrationFactor * flourSpeedFactor(flour);
+
+  if (startTempC === targetTempC) {
+    const base = doublingTimeHours(startTempC);
+    const peakHours = base * PEAK_DOUBLINGS * scale;
+    const refreshStartHours = peakHours * REFRESH_START_FACTOR;
+    const windowEndHours = refreshStartHours + peakHours * REFRESH_WINDOW_FACTOR;
+    return {
+      doublingHours: peakHours / PEAK_DOUBLINGS,
+      peakHours,
+      refreshStartHours,
+      windowEndHours,
+      rescueEndHours: windowEndHours + base * RESCUE_DOUBLINGS,
+    };
+  }
+
+  const peakTarget = PEAK_DOUBLINGS * scale;
+  const refreshStartTarget = peakTarget * REFRESH_START_FACTOR;
+  const windowEndTarget = refreshStartTarget + peakTarget * REFRESH_WINDOW_FACTOR;
+  const rescueEndTarget = windowEndTarget + RESCUE_DOUBLINGS;
+  const [doublingHours, peakHours, refreshStartHours, windowEndHours, rescueEndHours] = integrateMilestones(
+    [scale, peakTarget, refreshStartTarget, windowEndTarget, rescueEndTarget],
+    startTempC,
+    targetTempC,
+    leadHours,
+  );
+  return { doublingHours, peakHours, refreshStartHours, windowEndHours, rescueEndHours };
 }
 
 export function buildSchedule(start: Date, timing: Timing): Schedule {
@@ -338,6 +432,8 @@ export const MAX_TOTAL_G = 1_000_000;
 export interface TrackerInputs {
   ratio: Ratio;
   tempC: number;
+  targetTempC: number;
+  leadHours: number;
   totalG: number;
 }
 
@@ -351,17 +447,24 @@ export function parseTrackerInputs(raw: string | null): TrackerInputs | null {
     return null;
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
-  const { flour, water, starter, tempC, totalG } = data as Record<string, unknown>;
+  const { flour, water, starter, tempC, targetTempC, leadHours, totalG } = data as Record<string, unknown>;
   const isPart = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= MAX_RATIO_PART;
+  const isTemp = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= MIN_TEMP_C && n <= MAX_TEMP_C;
   if (!isPart(flour) || !isPart(water) || !isPart(starter)) return null;
-  if (typeof tempC !== 'number' || !Number.isFinite(tempC) || tempC < MIN_TEMP_C || tempC > MAX_TEMP_C) return null;
+  if (!isTemp(tempC)) return null;
   if (typeof totalG !== 'number' || !Number.isFinite(totalG) || totalG <= 0 || totalG > MAX_TOTAL_G) return null;
-  return { ratio: { flour, water, starter }, tempC, totalG };
+  const resolvedTarget = targetTempC === undefined ? tempC : targetTempC;
+  if (!isTemp(resolvedTarget)) return null;
+  const resolvedLead = leadHours === undefined ? 0 : leadHours;
+  if (typeof resolvedLead !== 'number' || !Number.isFinite(resolvedLead) || resolvedLead < 0 || resolvedLead > MAX_LEAD_HOURS) {
+    return null;
+  }
+  return { ratio: { flour, water, starter }, tempC, targetTempC: resolvedTarget, leadHours: resolvedLead, totalG };
 }
 
 export function serializeTrackerInputs(inputs: TrackerInputs): string {
-  const { ratio, tempC, totalG } = inputs;
-  return JSON.stringify({ flour: ratio.flour, water: ratio.water, starter: ratio.starter, tempC, totalG });
+  const { ratio, tempC, targetTempC, leadHours, totalG } = inputs;
+  return JSON.stringify({ flour: ratio.flour, water: ratio.water, starter: ratio.starter, tempC, targetTempC, leadHours, totalG });
 }
 
 export interface SupplyCheck {
@@ -377,7 +480,7 @@ export function checkStarterSupply(available: number, needed: number): SupplyChe
 }
 
 /** Cold storage durations with a recommended feeding ratio. */
-export type FridgeDuration = 'short' | 'week';
+export type FridgeDuration = 'twoDays' | 'short' | 'fourDays' | 'week';
 
 export interface FridgeOption {
   /** Days until the starter needs the next refreshment. */
@@ -391,7 +494,9 @@ export const FRIDGE_MIN_TEMP_C = 4;
 export const FRIDGE_MAX_TEMP_C = 6;
 
 export const FRIDGE_OPTIONS: Readonly<Record<FridgeDuration, FridgeOption>> = {
+  twoDays: { days: 2, ratio: { flour: 1, water: 1, starter: 1 } },
   short: { days: 3, ratio: { flour: 2, water: 2, starter: 1 } },
+  fourDays: { days: 4, ratio: { flour: 2, water: 2, starter: 1 } },
   week: { days: 7, ratio: { flour: 5, water: 5, starter: 1 } },
 };
 
