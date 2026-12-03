@@ -21,6 +21,17 @@
       </div>
 
       <div id="panel-tracker" class="panel" role="tabpanel" aria-labelledby="tab-tracker">
+      <section class="card" aria-labelledby="h-presets">
+        <h2 id="h-presets">Schnell-Presets</h2>
+        <div id="preset-list" class="preset-list" role="list"></div>
+        <form id="preset-form" class="preset-form" novalidate>
+          <label>Aktuelle Einstellung als Preset speichern
+            <input id="preset-name" type="text" maxlength="40" placeholder="z. B. Brot 220 g" />
+          </label>
+          <button id="btn-preset-save" type="submit" class="secondary">Speichern</button>
+        </form>
+        <p id="preset-error" role="alert" class="error" hidden></p>
+      </section>
       <form id="form" class="card" novalidate>
         <div class="ratio" role="group" aria-labelledby="ratio-legend">
           <span id="ratio-legend" class="ratio-legend">Verhältnis Mehl : Wasser : ASG</span>
@@ -239,6 +250,9 @@
           <li><span>In den Kühlschrank ab</span><time id="f-cool"></time></li>
           <li class="deadline-row"><span>Nächstes Füttern spätestens</span><time id="f-next"></time></li>
         </ul>
+        <div class="row">
+          <button id="btn-fridge-apply" type="button">In Tracker übernehmen</button>
+        </div>
       </section>
       </div>
     </main>

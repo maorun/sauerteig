@@ -139,6 +139,18 @@ describe('service worker', () => {
       }
     });
 
+    it('accepts and fires a lead notification tag', () => {
+      vi.useFakeTimers();
+      try {
+        const w = loadWorker({ online: true });
+        w.handlers.message({ data: { type: 'schedule', items: [item('lead', 5_000)] } });
+        vi.advanceTimersByTime(5_000);
+        expect(w.self.registration.showNotification).toHaveBeenCalledWith('T-lead', expect.objectContaining({ body: 'B-lead', tag: 'lead' }));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('shows no notification after a cancel message', () => {
       vi.useFakeTimers();
       try {

@@ -450,15 +450,8 @@ export interface TrackerInputs {
   goal: TrackerGoal;
 }
 
-/** Parses stored tracker inputs. Returns null for missing, corrupt or out-of-range data, so the caller keeps its defaults. */
-export function parseTrackerInputs(raw: string | null): TrackerInputs | null {
-  if (raw === null) return null;
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return null;
-  }
+/** Parses an unserialized tracker-inputs object. Returns null for corrupt or out-of-range data. */
+export function parseTrackerInputsObject(data: unknown): TrackerInputs | null {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
   const { flour, water, starter, tempC, targetTempC, leadHours, totalG, goal } = data as Record<string, unknown>;
   const isPart = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= MAX_RATIO_PART;
@@ -475,6 +468,18 @@ export function parseTrackerInputs(raw: string | null): TrackerInputs | null {
   const resolvedGoal = goal === undefined ? DEFAULT_TRACKER_GOAL : goal;
   if (!isTrackerGoal(resolvedGoal)) return null;
   return { ratio: { flour, water, starter }, tempC, targetTempC: resolvedTarget, leadHours: resolvedLead, totalG, goal: resolvedGoal };
+}
+
+/** Parses stored tracker inputs. Returns null for missing, corrupt or out-of-range data, so the caller keeps its defaults. */
+export function parseTrackerInputs(raw: string | null): TrackerInputs | null {
+  if (raw === null) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  return parseTrackerInputsObject(data);
 }
 
 export function serializeTrackerInputs(inputs: TrackerInputs): string {
@@ -509,6 +514,9 @@ export interface FridgeOption {
 /** Storage temperature range (°C) for which the ratios apply. */
 export const FRIDGE_MIN_TEMP_C = 4;
 export const FRIDGE_MAX_TEMP_C = 6;
+/** Default ambient start and chilled target temperatures (°C) when applying a fridge plan to the tracker. */
+export const FRIDGE_TRANSFER_START_TEMP_C = 20;
+export const FRIDGE_TRANSFER_TARGET_TEMP_C = 5;
 
 export const FRIDGE_OPTIONS: Readonly<Record<FridgeDuration, FridgeOption>> = {
   twoDays: { days: 2, leadHours: 1.5, ratio: { flour: 1, water: 1, starter: 1 } },
@@ -551,6 +559,21 @@ export function calcFridgePlan(duration: FridgeDuration, fedAt: Date, total: num
     leadHours,
     coolAt: new Date(fedAt.getTime() + leadHours * 3_600_000),
     nextFeed: new Date(fedAt.getTime() + days * 24 * 3_600_000),
+  };
+}
+
+/** Converts a fridge plan and total amount into tracker inputs targeting the refresh deadline at 20 -> 5 °C. */
+export function buildTrackerInputsFromFridge(plan: FridgePlan, totalG: number): TrackerInputs {
+  if (!Number.isFinite(totalG) || totalG <= 0 || totalG > MAX_TOTAL_G) {
+    throw new RangeError(`totalG must be between 1 and ${MAX_TOTAL_G}`);
+  }
+  return {
+    ratio: { ...plan.ratio },
+    tempC: FRIDGE_TRANSFER_START_TEMP_C,
+    targetTempC: FRIDGE_TRANSFER_TARGET_TEMP_C,
+    leadHours: plan.leadHours,
+    totalG,
+    goal: 'end',
   };
 }
 

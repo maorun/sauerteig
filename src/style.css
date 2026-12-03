@@ -107,4 +107,9 @@ td button { flex: none; min-width: 2.75rem; padding: 0.4rem 0.75rem; }
 .swatch-temp { background: var(--warn); }
 .swatch-warn { background: var(--warn); opacity: 0.35; border: 1px solid var(--warn); }
 .swatch-now { background: var(--error); }
+.preset-list { display: grid; gap: 0.45rem; margin-bottom: 0.75rem; }
+.preset-item { display: flex; gap: 0.45rem; align-items: stretch; min-width: 0; }
+.preset-apply { flex: 1; min-width: 0; text-align: left; font-weight: 600; background: var(--bg); color: var(--text); border-color: var(--border); overflow-wrap: anywhere; }
+.preset-delete { flex: none; min-width: 2.75rem; padding: 0.4rem 0.75rem; }
+.preset-form { display: grid; gap: 0.5rem; }
 @media (prefers-reduced-motion: reduce) { .bar-fill { transition: none; } }

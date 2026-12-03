@@ -36,16 +36,32 @@ describe('index.html structure', () => {
     expect(html).toMatch(/id="panel-target"[^>]*\bhidden\b/);
     expect(html).not.toMatch(/id="panel-tracker"[^>]*\bhidden\b/);
   });
-  it('has a starter inventory card with warning in the tracker panel', () => {
+  it('has a starter inventory card with warning and presets in the tracker panel', () => {
     const tracker = panel('tracker');
-    for (const id of ['inv-grams', 'inv-flour', 'inv-time', 'inv-warning', 'btn-inv-refreshed', 'target-temp', 'lead-hours', 'tracker-goal', 's-lead', 'verlauf-chart']) {
+    for (const id of [
+      'preset-list',
+      'preset-form',
+      'preset-name',
+      'btn-preset-save',
+      'preset-error',
+      'inv-grams',
+      'inv-flour',
+      'inv-time',
+      'inv-warning',
+      'btn-inv-refreshed',
+      'target-temp',
+      'lead-hours',
+      'tracker-goal',
+      's-lead',
+      'verlauf-chart',
+    ]) {
       expect(tracker).toContain(`id="${id}"`);
     }
   });
   it('has a fridge panel with duration select, re-feed output and no tracker form', () => {
     const fridge = panel('fridge');
     expect(html).toMatch(/id="panel-fridge"[^>]*\bhidden\b/);
-    for (const id of ['f-duration', 'f-fed', 'f-total', 'f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-cool', 'f-next']) {
+    for (const id of ['f-duration', 'f-fed', 'f-total', 'f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-cool', 'f-next', 'btn-fridge-apply']) {
       expect(fridge).toContain(`id="${id}"`);
     }
     const durationSelect = fridge.match(/<select\s+id="f-duration"[^>]*>([\s\S]*?)<\/select>/)?.[1] ?? '';

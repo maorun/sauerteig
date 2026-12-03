@@ -88,7 +88,7 @@ self.addEventListener('fetch', (event) => {
 // so a notification is reliable only while the browser keeps the worker alive.
 const timers = new Map();
 const MAX_DELAY_MS = 2 ** 31 - 1;
-const TAGS = ['peak', 'urgent'];
+const TAGS = ['lead', 'peak', 'urgent'];
 
 function cancelAll() {
   for (const id of timers.values()) clearTimeout(id);

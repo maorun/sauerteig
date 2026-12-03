@@ -6,6 +6,7 @@ import {
   validateInventory,
   validateInventoryForRefresh,
   validateLeadHours,
+  validatePresetName,
   validateRatio,
   validateStart,
   validateTargetOrder,
@@ -129,6 +130,18 @@ describe('validateTargetTimes and validateTargetOrder', () => {
     const d = new Date(2026, 10, 22, 9, 0);
     expect(err(validateTargetOrder(d, d))).toBe('Zielzeit muss nach der Startzeit liegen.');
     expect(validateTargetOrder(new Date(d.getTime() + 60_000), d).ok).toBe(true);
+  });
+});
+
+describe('validatePresetName', () => {
+  it('accepts and trims valid preset names up to 40 characters', () => {
+    expect(validatePresetName('  Brot 220 g  ')).toEqual({ ok: true, value: 'Brot 220 g' });
+    expect(validatePresetName('a'.repeat(40))).toEqual({ ok: true, value: 'a'.repeat(40) });
+  });
+  it('rejects empty, whitespace-only, and overlong names', () => {
+    for (const bad of ['', '   ', 'a'.repeat(41)]) {
+      expect(err(validatePresetName(bad))).toBe('Preset-Name muss zwischen 1 und 40 Zeichen lang sein.');
+    }
   });
 });
 

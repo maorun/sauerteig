@@ -17,6 +17,12 @@ describe('calcNotificationTimes', () => {
     expect(getDeadlineStatus(elapsed(urgent.getTime() + 1000), timing).level).toBe('urgent');
     expect(getDeadlineStatus(elapsed(urgent.getTime() - 60_000), timing).level).not.toBe('urgent');
   });
+
+  it('returns lead null when leadHours is omitted or 0, and start + leadHours when positive', () => {
+    expect(calcNotificationTimes(start, timing).lead).toBeNull();
+    expect(calcNotificationTimes(start, timing, { leadHours: 0 }).lead).toBeNull();
+    expect(calcNotificationTimes(start, timing, { leadHours: 1.5 }).lead?.getTime()).toBe(start.getTime() + 1.5 * 3_600_000);
+  });
 });
 
 describe('planNotifications', () => {
@@ -25,6 +31,21 @@ describe('planNotifications', () => {
     expect(plan.map((n) => n.tag)).toEqual(['peak', 'urgent']);
     expect(plan[0].body).toContain('Peak');
     expect(plan[1].body).toMatch(/Auffrischen bis \d\d:\d\d Uhr/);
+  });
+
+  it('plans the lead notification with fridge, target temperature, or generic body and drops past lead', () => {
+    const fridgePlan = planNotifications(start, timing, start.getTime(), { leadHours: 1.5, targetTempC: 5 });
+    expect(fridgePlan.map((n) => n.tag)).toEqual(['lead', 'peak', 'urgent']);
+    expect(fridgePlan[0].body).toContain('Kühlschrank');
+
+    const warmPlan = planNotifications(start, timing, start.getTime(), { leadHours: 1.5, targetTempC: 26 });
+    expect(warmPlan[0].body).toContain('26 °C');
+
+    const genericPlan = planNotifications(start, timing, start.getTime(), { leadHours: 1.5 });
+    expect(genericPlan[0].body).toContain('Zieltemperatur');
+
+    const afterLead = planNotifications(start, timing, start.getTime() + 1.5 * 3_600_000 + 1, { leadHours: 1.5, targetTempC: 5 });
+    expect(afterLead.map((n) => n.tag)).toEqual(['peak', 'urgent']);
   });
 
   it('drops a notification that already lies in the past', () => {
@@ -52,14 +73,15 @@ describe('createNotifier', () => {
     expect(b - a).toBe(3_600_000);
   });
 
-  it('sends an equal plan only once', () => {
+  it('sends an equal plan only once and resends when lead options change', () => {
     const sent: WorkerMessage[] = [];
     const notifier = createNotifier((m) => sent.push(m));
-    notifier.schedule(start, timing, start.getTime());
-    notifier.schedule(start, timing, start.getTime());
+    notifier.schedule(start, timing, start.getTime(), false, { leadHours: 1.5, targetTempC: 5 });
+    notifier.schedule(start, timing, start.getTime(), false, { leadHours: 1.5, targetTempC: 5 });
+    notifier.schedule(start, timing, start.getTime(), false, { leadHours: 2, targetTempC: 5 });
     notifier.cancel();
     notifier.cancel();
-    expect(sent.map((m) => m.type)).toEqual(['schedule', 'cancel']);
+    expect(sent.map((m) => m.type)).toEqual(['schedule', 'schedule', 'cancel']);
   });
 
   it('sends again after reset, for example when a new worker takes over', () => {
