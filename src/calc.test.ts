@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   calcCombinedSchedule,
   calcFridgePlan,
+  buildTrackerInputsFromFridge,
+  FRIDGE_TRANSFER_START_TEMP_C,
+  FRIDGE_TRANSFER_TARGET_TEMP_C,
   FRIDGE_DURATIONS,
   FRIDGE_OPTIONS,
   isFridgeDuration,
@@ -14,6 +17,7 @@ import {
   parseStarterInventory,
   serializeStarterInventory,
   parseTrackerInputs,
+  parseTrackerInputsObject,
   serializeTrackerInputs,
   MAX_TOTAL_G,
   MIN_TEMP_C,
@@ -641,6 +645,23 @@ describe('fridge storage plan', () => {
     expect(() => calcFridgePlan('short', new Date(NaN), 150)).toThrow(RangeError);
     expect(() => calcFridgePlan('short', fed, 0)).toThrow(RangeError);
   });
+  it('builds tracker inputs from a fridge plan without mutating the plan ratio', () => {
+    const plan = calcFridgePlan('fourDays', fed, 50);
+    const inputs = buildTrackerInputsFromFridge(plan, 50);
+    expect(inputs).toEqual({
+      ratio: { flour: 2, water: 2, starter: 1 },
+      tempC: FRIDGE_TRANSFER_START_TEMP_C,
+      targetTempC: FRIDGE_TRANSFER_TARGET_TEMP_C,
+      leadHours: 1.5,
+      totalG: 50,
+      goal: 'end',
+    });
+    inputs.ratio.flour = 99;
+    expect(plan.ratio.flour).toBe(2);
+    expect(() => buildTrackerInputsFromFridge(plan, 0)).toThrow(RangeError);
+    expect(() => buildTrackerInputsFromFridge(plan, MAX_TOTAL_G + 1)).toThrow(RangeError);
+    expect(() => buildTrackerInputsFromFridge(plan, NaN)).toThrow(RangeError);
+  });
 });
 
 describe('calcCombinedSchedule', () => {
@@ -684,6 +705,16 @@ describe('parseTrackerInputs', () => {
       totalG: 150,
       goal: 'peak',
     });
+    expect(parseTrackerInputsObject(valid)).toEqual({
+      ratio: { flour: 1, water: 1, starter: 5 },
+      tempC: 20,
+      targetTempC: 20,
+      leadHours: 0,
+      totalG: 150,
+      goal: 'peak',
+    });
+    expect(parseTrackerInputsObject(null)).toBeNull();
+    expect(parseTrackerInputsObject([])).toBeNull();
   });
   it('round-trips through serializeTrackerInputs', () => {
     const inputs = { ratio: { flour: 1, water: 2.5, starter: 0.05 }, tempC: 22.5, targetTempC: 6, leadHours: 2, totalG: 320, goal: 'end' as const };

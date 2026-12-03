@@ -1,6 +1,11 @@
-import { urgentStartHours, type Timing } from './calc';
+import { COLD_TEMP_THRESHOLD_C, urgentStartHours, type Timing } from './calc';
 
-export type NotificationTag = 'peak' | 'urgent';
+export type NotificationTag = 'lead' | 'peak' | 'urgent';
+
+export interface NotifyOptions {
+  leadHours?: number;
+  targetTempC?: number;
+}
 
 export interface PlannedNotification {
   tag: NotificationTag;
@@ -14,16 +19,46 @@ export type WorkerMessage = { type: 'schedule'; items: PlannedNotification[] } |
 
 const fmtClock = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
 
-/** Calculates the two notification times, the peak and the start of the `urgent` level. */
-export function calcNotificationTimes(start: Date, timing: Timing): { peak: Date; urgent: Date; windowEnd: Date } {
+/** Calculates the notification times: optional lead-time end, peak, and the start of the `urgent` level. */
+export function calcNotificationTimes(
+  start: Date,
+  timing: Timing,
+  options: NotifyOptions = {},
+): { lead: Date | null; peak: Date; urgent: Date; windowEnd: Date } {
   const at = (h: number) => new Date(start.getTime() + h * 3_600_000);
-  return { peak: at(timing.peakHours), urgent: at(urgentStartHours(timing)), windowEnd: at(timing.windowEndHours) };
+  const leadHours = options.leadHours ?? 0;
+  const lead = Number.isFinite(leadHours) && leadHours > 0 ? at(leadHours) : null;
+  return { lead, peak: at(timing.peakHours), urgent: at(urgentStartHours(timing)), windowEnd: at(timing.windowEndHours) };
+}
+
+function leadNotificationBody(targetTempC?: number): string {
+  if (targetTempC !== undefined && Number.isFinite(targetTempC)) {
+    if (targetTempC <= COLD_TEMP_THRESHOLD_C) {
+      return 'Die Anspringzeit ist um. Stelle das Glas jetzt in den Kühlschrank.';
+    }
+    return `Die Anspringzeit ist um. Stelle das Glas jetzt auf ${targetTempC} °C.`;
+  }
+  return 'Die Anspringzeit ist um. Stelle das Glas jetzt auf die Zieltemperatur.';
 }
 
 /** Plans the notifications that still lie in the future. */
-export function planNotifications(start: Date, timing: Timing, now: number): PlannedNotification[] {
-  const t = calcNotificationTimes(start, timing);
-  const plan: PlannedNotification[] = [
+export function planNotifications(
+  start: Date,
+  timing: Timing,
+  now: number,
+  options: NotifyOptions = {},
+): PlannedNotification[] {
+  const t = calcNotificationTimes(start, timing, options);
+  const plan: PlannedNotification[] = [];
+  if (t.lead !== null) {
+    plan.push({
+      tag: 'lead',
+      at: t.lead.getTime(),
+      title: 'Sauerteig: Anspringzeit vorbei',
+      body: leadNotificationBody(options.targetTempC),
+    });
+  }
+  plan.push(
     {
       tag: 'peak',
       at: t.peak.getTime(),
@@ -36,7 +71,7 @@ export function planNotifications(start: Date, timing: Timing, now: number): Pla
       title: 'Sauerteig: Jetzt füttern!',
       body: `Auffrischen bis ${fmtClock.format(t.windowEnd)} Uhr. Danach beginnt das Rettungsfenster.`,
     },
-  ];
+  );
   return plan.filter((n) => n.at > now);
 }
 
@@ -60,8 +95,8 @@ export function createNotifier(post: (message: WorkerMessage) => unknown) {
   };
   return {
     /** Pass `force` to send again, for example after a new worker took over. */
-    schedule(start: Date, timing: Timing, now = Date.now(), force = false): void {
-      send({ type: 'schedule', items: planNotifications(start, timing, now) }, force);
+    schedule(start: Date, timing: Timing, now = Date.now(), force = false, options: NotifyOptions = {}): void {
+      send({ type: 'schedule', items: planNotifications(start, timing, now, options) }, force);
     },
     cancel(force = false): void {
       send({ type: 'cancel' }, force);

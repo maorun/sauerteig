@@ -10,6 +10,7 @@ import {
   type Amounts,
   type Ratio,
 } from './calc';
+import { MAX_PRESET_NAME_LEN } from './presets';
 
 /** Each check returns the valid value or the German error text. */
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -88,4 +89,12 @@ export function validateTargetOrder(target: Date, start: Date): Validated<true> 
 export function validateFedTime(value: string, now: Date): Validated<Date> {
   const fed = value === '' ? new Date(now.getTime()) : new Date(value);
   return Number.isNaN(fed.getTime()) ? fail('Zeit des Fütterns ungültig.') : ok(fed);
+}
+
+export function validatePresetName(value: string): Validated<string> {
+  const name = value.trim();
+  if (name.length === 0 || name.length > MAX_PRESET_NAME_LEN) {
+    return fail(`Preset-Name muss zwischen 1 und ${MAX_PRESET_NAME_LEN} Zeichen lang sein.`);
+  }
+  return ok(name);
 }

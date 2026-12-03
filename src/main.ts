@@ -1,6 +1,7 @@
 import './style.css';
 import {
   buildSchedule,
+  buildTrackerInputsFromFridge,
   calcAmounts,
   calcTargetOptions,
   calcTiming,
@@ -12,7 +13,9 @@ import {
   isFridgeDuration,
   isTrackerGoal,
   type FridgeDuration,
+  type FridgePlan,
   type TrackerGoal,
+  type TrackerInputs,
   isFlourType,
   checkStarterSupply,
   parseTrackerInputs,
@@ -33,15 +36,26 @@ import {
   type PhaseName,
   type TargetOption,
 } from './calc';
-import { createNotifier, type WorkerMessage } from './notify';
+import { createNotifier, type NotifyOptions, type WorkerMessage } from './notify';
 import { buildChartData, renderChartSvg } from './chart';
+import {
+  addCustomPreset,
+  getAllPresets,
+  MAX_CUSTOM_PRESETS,
+  parseCustomPresets,
+  removeCustomPreset,
+  serializeCustomPresets,
+  type TrackerPreset,
+} from './presets';
 import { nextTab, TAB_NAMES, type TabName } from './tabs';
 import {
+  type Validated,
   validateAmounts,
   validateFedTime,
   validateInventory,
   validateInventoryForRefresh,
   validateLeadHours,
+  validatePresetName,
   validateRatio,
   validateStart,
   validateTargetOrder,
@@ -54,6 +68,7 @@ const STORE_KEY = 'sauerteig:start';
 const FLOUR_KEY = 'sauerteig:flour';
 const INVENTORY_KEY = 'sauerteig:inventory';
 const TRACKER_KEY = 'sauerteig:tracker';
+const PRESETS_KEY = 'sauerteig:presets';
 const NOTIFY_KEY = 'sauerteig:notify';
 const LOG_KEY = 'sauerteig:log';
 
@@ -144,18 +159,30 @@ const savedFlour = store.get(FLOUR_KEY);
 const initialFlour: FlourType = isFlourType(savedFlour) ? savedFlour : DEFAULT_FLOUR;
 flourEl.value = initialFlour;
 
+function applyTrackerInputs(inputs: TrackerInputs): void {
+  ratioFlourEl.value = String(inputs.ratio.flour);
+  ratioWaterEl.value = String(inputs.ratio.water);
+  ratioStarterEl.value = String(inputs.ratio.starter);
+  tempEl.value = String(inputs.tempC);
+  targetTempEl.value = String(inputs.targetTempC);
+  leadHoursEl.value = String(inputs.leadHours);
+  totalEl.value = String(inputs.totalG);
+  trackerGoalEl.value = inputs.goal;
+}
+
+function focusTrackerResults(): void {
+  // The tracker panel shows the result. A status in the hidden source panel would stay silent.
+  selectTab('tracker');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const heading = $('h-amounts');
+  heading.tabIndex = -1;
+  heading.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+  heading.focus({ preventScroll: true });
+}
+
 // An invalid or missing stored set keeps the defaults from the HTML.
 const savedTracker = parseTrackerInputs(store.get(TRACKER_KEY));
-if (savedTracker) {
-  ratioFlourEl.value = String(savedTracker.ratio.flour);
-  ratioWaterEl.value = String(savedTracker.ratio.water);
-  ratioStarterEl.value = String(savedTracker.ratio.starter);
-  tempEl.value = String(savedTracker.tempC);
-  targetTempEl.value = String(savedTracker.targetTempC);
-  leadHoursEl.value = String(savedTracker.leadHours);
-  totalEl.value = String(savedTracker.totalG);
-  trackerGoalEl.value = savedTracker.goal;
-}
+if (savedTracker) applyTrackerInputs(savedTracker);
 
 // --- Starter inventory ---
 const invGramsEl = $<HTMLInputElement>('inv-grams');
@@ -253,7 +280,7 @@ function updateNotifyUi(): void {
   } else if (notifyEnabled()) {
     notifyBtn.disabled = true;
     notifyStatusEl.textContent =
-      'Erinnerungen sind aktiv: Peak und Fütterfrist. Der Browser kann sie bei geschlossener App verzögern oder verwerfen.';
+      'Erinnerungen sind aktiv: Anspringzeit, Peak und Fütterfrist. Der Browser kann sie bei geschlossener App verzögern oder verwerfen.';
   } else {
     notifyBtn.disabled = false;
     notifyStatusEl.textContent = '';
@@ -261,8 +288,12 @@ function updateNotifyUi(): void {
 }
 
 // Only a started refreshment has notifications. A reset removes the stored start time.
-function syncNotifications(start: Date, timing: Parameters<typeof notifier.schedule>[1]): void {
-  if (notifyEnabled() && store.get() !== null) notifier.schedule(start, timing);
+function syncNotifications(
+  start: Date,
+  timing: Parameters<typeof notifier.schedule>[1],
+  options?: NotifyOptions,
+): void {
+  if (notifyEnabled() && store.get() !== null) notifier.schedule(start, timing, Date.now(), false, options);
   else notifier.cancel();
 }
 
@@ -297,26 +328,38 @@ function showError(msg: string | null): void {
   $('verlauf-chart').innerHTML = '';
 }
 
+function readTrackerInputs(): Validated<TrackerInputs> {
+  const ratioResult = validateRatio(ratioFlourEl.value, ratioWaterEl.value, ratioStarterEl.value);
+  if (!ratioResult.ok) return ratioResult;
+  const tempResult = validateTemp(tempEl.value);
+  if (!tempResult.ok) return tempResult;
+  const targetTempResult = validateTemp(targetTempEl.value);
+  if (!targetTempResult.ok) return targetTempResult;
+  const leadResult = validateLeadHours(leadHoursEl.value);
+  if (!leadResult.ok) return leadResult;
+  const totalResult = validateTotal(totalEl.value);
+  if (!totalResult.ok) return totalResult;
+  const goal: TrackerGoal = isTrackerGoal(trackerGoalEl.value) ? trackerGoalEl.value : DEFAULT_TRACKER_GOAL;
+  return {
+    ok: true,
+    value: {
+      ratio: ratioResult.value,
+      tempC: tempResult.value,
+      targetTempC: targetTempResult.value,
+      leadHours: leadResult.value,
+      totalG: totalResult.value,
+      goal,
+    },
+  };
+}
+
 function render(): void {
   window.clearInterval(tick);
-  const ratioResult = validateRatio(ratioFlourEl.value, ratioWaterEl.value, ratioStarterEl.value);
-  if (!ratioResult.ok) return showError(ratioResult.error);
-  const tempResult = validateTemp(tempEl.value);
-  if (!tempResult.ok) return showError(tempResult.error);
-  const targetTempResult = validateTemp(targetTempEl.value);
-  if (!targetTempResult.ok) return showError(targetTempResult.error);
-  const leadResult = validateLeadHours(leadHoursEl.value);
-  if (!leadResult.ok) return showError(leadResult.error);
-  const totalResult = validateTotal(totalEl.value);
-  if (!totalResult.ok) return showError(totalResult.error);
-  const ratio = ratioResult.value;
-  const temp = tempResult.value;
-  const targetTemp = targetTempResult.value;
-  const leadHours = leadResult.value;
-  const total = totalResult.value;
-  const goal: TrackerGoal = isTrackerGoal(trackerGoalEl.value) ? trackerGoalEl.value : DEFAULT_TRACKER_GOAL;
+  const inputsResult = readTrackerInputs();
+  if (!inputsResult.ok) return showError(inputsResult.error);
+  const { ratio, tempC: temp, targetTempC: targetTemp, leadHours, totalG: total, goal } = inputsResult.value;
   // Only a valid set gets stored, so a half-typed value never replaces the last good one.
-  store.set(serializeTrackerInputs({ ratio, tempC: temp, targetTempC: targetTemp, leadHours, totalG: total, goal }), TRACKER_KEY);
+  store.set(serializeTrackerInputs(inputsResult.value), TRACKER_KEY);
   const startResult = validateStart(startEl.value);
   if (!startResult.ok) return showError(startResult.error);
   const start = startResult.value;
@@ -328,7 +371,7 @@ function render(): void {
   updateSupplyWarning(amounts.starter);
   const timing = calcTiming(ratio, temp, getFlour(flourEl), { targetTempC: targetTemp, leadHours });
   const schedule = buildSchedule(start, timing);
-  syncNotifications(start, timing);
+  syncNotifications(start, timing, { leadHours, targetTempC: targetTemp });
 
   $('o-flour').textContent = `${amounts.flour} g`;
   $('o-water').textContent = `${amounts.water} g`;
@@ -567,18 +610,13 @@ tBodyEl.addEventListener('click', (e) => {
   tempEl.value = String(o.tempC);
   targetTempEl.value = String(o.tempC);
   leadHoursEl.value = '0';
+  trackerGoalEl.value = 'peak';
   totalEl.value = tTotalEl.value;
   // The tracker starts at the chosen start time, so its peak matches the target time.
   startEl.value = toLocalInput(tStartUsed);
   store.set(tStartUsed.toISOString());
   render();
-  // The tracker panel shows the result. A status in the hidden target panel would stay silent.
-  selectTab('tracker');
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const heading = $('h-amounts');
-  heading.tabIndex = -1;
-  heading.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-  heading.focus({ preventScroll: true });
+  focusTrackerResults();
 });
 
 // --- Fridge storage ---
@@ -586,10 +624,14 @@ const fDurationEl = $<HTMLSelectElement>('f-duration');
 const fFedEl = $<HTMLInputElement>('f-fed');
 const fTotalEl = $<HTMLInputElement>('f-total');
 const fErrorEl = $('f-error');
+const fApplyBtn = $<HTMLButtonElement>('btn-fridge-apply');
 const F_OUTPUT_IDS = ['f-ratio', 'f-flour', 'f-water', 'f-starter', 'f-cool', 'f-next'];
+let lastFridgeState: { plan: FridgePlan; fed: Date; total: number } | null = null;
 
 function renderFridge(): void {
   const fail = (msg: string): void => {
+    lastFridgeState = null;
+    fApplyBtn.disabled = true;
     fErrorEl.hidden = false;
     fErrorEl.textContent = msg;
     for (const id of F_OUTPUT_IDS) $(id).textContent = '–';
@@ -605,6 +647,8 @@ function renderFridge(): void {
   const plan = calcFridgePlan(duration, fed, total);
   const planAmounts = validateAmounts(plan.amounts);
   if (!planAmounts.ok) return fail(planAmounts.error);
+  lastFridgeState = { plan, fed, total };
+  fApplyBtn.disabled = false;
   fErrorEl.hidden = true;
   fErrorEl.textContent = '';
   $('f-ratio').textContent = `${plan.ratio.flour} : ${plan.ratio.water} : ${plan.ratio.starter}`;
@@ -614,6 +658,15 @@ function renderFridge(): void {
   $('f-cool').textContent = `${fmtTime.format(plan.coolAt)} (${fmtDuration(plan.leadHours)})`;
   $('f-next').textContent = fmtDateTime.format(plan.nextFeed);
 }
+
+fApplyBtn.addEventListener('click', () => {
+  if (!lastFridgeState) return;
+  applyTrackerInputs(buildTrackerInputsFromFridge(lastFridgeState.plan, lastFridgeState.total));
+  startEl.value = toLocalInput(lastFridgeState.fed);
+  store.set(lastFridgeState.fed.toISOString());
+  render();
+  focusTrackerResults();
+});
 
 $('fridge-form').addEventListener('input', renderFridge);
 $('fridge-form').addEventListener('submit', (e) => e.preventDefault());
@@ -648,7 +701,86 @@ tFormEl.addEventListener('input', (e) => {
 });
 tFormEl.addEventListener('submit', (e) => e.preventDefault());
 
+// --- Quick presets ---
+let customPresets: TrackerPreset[] = parseCustomPresets(store.get(PRESETS_KEY)) ?? [];
+const presetListEl = $('preset-list');
+const presetFormEl = $<HTMLFormElement>('preset-form');
+const presetNameEl = $<HTMLInputElement>('preset-name');
+const presetErrorEl = $('preset-error');
+
+function showPresetError(msg: string | null): void {
+  presetErrorEl.hidden = msg === null;
+  presetErrorEl.textContent = msg ?? '';
+}
+
+function renderPresets(): void {
+  presetListEl.replaceChildren();
+  for (const preset of getAllPresets(customPresets)) {
+    const item = document.createElement('div');
+    item.className = 'preset-item';
+    item.setAttribute('role', 'listitem');
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'preset-apply';
+    applyBtn.dataset.presetId = preset.id;
+    applyBtn.textContent = preset.name;
+    item.append(applyBtn);
+    if (!preset.builtin) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'secondary preset-delete';
+      delBtn.dataset.deleteId = preset.id;
+      delBtn.textContent = '×';
+      delBtn.setAttribute('aria-label', `Preset ${preset.name} löschen`);
+      item.append(delBtn);
+    }
+    presetListEl.append(item);
+  }
+}
+
+presetListEl.addEventListener('click', (e) => {
+  const target = e.target as HTMLElement;
+  const applyBtn = target.closest<HTMLButtonElement>('button[data-preset-id]');
+  if (applyBtn) {
+    const preset = getAllPresets(customPresets).find((p) => p.id === applyBtn.dataset.presetId);
+    if (!preset) return;
+    setFlour(preset.flour, false);
+    applyTrackerInputs(preset.inputs);
+    showPresetError(null);
+    render();
+    renderTarget();
+    return;
+  }
+  const delBtn = target.closest<HTMLButtonElement>('button[data-delete-id]');
+  if (delBtn && delBtn.dataset.deleteId) {
+    customPresets = removeCustomPreset(customPresets, delBtn.dataset.deleteId);
+    store.set(serializeCustomPresets(customPresets), PRESETS_KEY);
+    showPresetError(null);
+    renderPresets();
+  }
+});
+
+presetFormEl.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const nameResult = validatePresetName(presetNameEl.value);
+  if (!nameResult.ok) return showPresetError(nameResult.error);
+  if (customPresets.length >= MAX_CUSTOM_PRESETS) {
+    return showPresetError(`Maximal ${MAX_CUSTOM_PRESETS} eigene Presets möglich.`);
+  }
+  const inputsResult = readTrackerInputs();
+  if (!inputsResult.ok) return showPresetError(inputsResult.error);
+  const amountsResult = validateAmounts(calcAmounts(inputsResult.value.ratio, inputsResult.value.totalG));
+  if (!amountsResult.ok) return showPresetError(amountsResult.error);
+  const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  customPresets = addCustomPreset(customPresets, nameResult.value, getFlour(flourEl), inputsResult.value, id);
+  store.set(serializeCustomPresets(customPresets), PRESETS_KEY);
+  presetNameEl.value = '';
+  showPresetError(null);
+  renderPresets();
+});
+
 updateNotifyUi();
+renderPresets();
 render();
 renderFridge();
 renderLog();
