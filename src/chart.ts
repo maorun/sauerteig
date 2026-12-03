@@ -104,22 +104,105 @@ function fmtAxisHours(hours: number): string {
   return hours >= 10 ? `${Math.round(hours)}h` : `${hours.toFixed(1).replace('.', ',')}h`;
 }
 
+// Chart geometry in SVG user units. The viewBox width must match CHART_WIDTH.
+export const CHART_WIDTH = 560;
+const PAD_L = 42;
+const PAD_R = 14;
+const ACT_TOP = 16;
+const ACT_H = 112;
+const TEMP_TOP = 156;
+const TEMP_H = 78;
+
+/** Maps a pointer position (client pixels) to an SVG x coordinate of the 560-unit viewBox. */
+export function clientXToSvgX(clientX: number, rectLeft: number, rectWidth: number): number {
+  if (!(rectWidth > 0)) return 0;
+  return ((clientX - rectLeft) / rectWidth) * CHART_WIDTH;
+}
+
+/** Maps elapsed hours to an SVG x coordinate. Hours outside the range snap to the plot edges. */
+export function hoursToSvgX(hours: number, maxHours: number): number {
+  const plotW = CHART_WIDTH - PAD_L - PAD_R;
+  return PAD_L + (Math.min(maxHours, Math.max(0, hours)) / maxHours) * plotW;
+}
+
+/** Maps an SVG x coordinate to elapsed hours. Positions outside the plot area snap to its edges. */
+export function svgXToHours(svgX: number, maxHours: number): number {
+  const plotW = CHART_WIDTH - PAD_L - PAD_R;
+  const ratio = Math.min(1, Math.max(0, (svgX - PAD_L) / plotW));
+  return ratio * maxHours;
+}
+
+/** Interpolates activity and temperature of the sampled curve at the given elapsed hours. */
+export function sampleChartAt(data: ChartData, hours: number): { hours: number; activity: number; tempC: number } {
+  const pts = data.points;
+  const h = Math.min(data.maxHours, Math.max(0, hours));
+  if (pts.length === 0) return { hours: h, activity: 0, tempC: 0 };
+  let i = 1;
+  while (i < pts.length - 1 && pts[i].hours < h) i++;
+  const a = pts[Math.max(0, i - 1)];
+  const b = pts[Math.min(pts.length - 1, i)];
+  const span = b.hours - a.hours;
+  const t = span > 1e-9 ? Math.min(1, Math.max(0, (h - a.hours) / span)) : 0;
+  return {
+    hours: h,
+    activity: a.activity + (b.activity - a.activity) * t,
+    tempC: a.tempC + (b.tempC - a.tempC) * t,
+  };
+}
+
+/**
+ * Renders the hover indicator: a vertical line across both bands and a readout box
+ * with elapsed hours, clock time (only when startMs is set), activity and temperature.
+ * Each element has pointer-events: none (CSS), so the indicator never blocks the pointer.
+ */
+export function renderChartHover(
+  data: ChartData,
+  hours: number,
+  startMs: number | null,
+  formatClock: (ms: number) => string,
+): string {
+  const s = sampleChartAt(data, hours);
+  const x = hoursToSvgX(s.hours, data.maxHours);
+  const tempBot = TEMP_TOP + TEMP_H;
+  const lines = [`${s.hours.toFixed(1).replace('.', ',')}h`];
+  if (startMs !== null) lines.push(formatClock(startMs + s.hours * 3_600_000));
+  lines.push(`Aktivität ${Math.round(s.activity * 100)} %`);
+  lines.push(`${s.tempC.toFixed(1).replace('.', ',')} °C`);
+  const boxW = 112;
+  const lineH = 14;
+  const boxH = lines.length * lineH + 8;
+  const boxX = x + 8 + boxW > CHART_WIDTH - PAD_R ? x - 8 - boxW : x + 8;
+  const text = lines
+    .map(
+      (l, i) =>
+        `<text x="${(boxX + 8).toFixed(1)}" y="${ACT_TOP + 4 + (i + 1) * lineH - 2}" class="chart-hover-text">${l}</text>`,
+    )
+    .join('');
+  return [
+    `<g class="chart-hover" data-hours="${s.hours.toFixed(3)}">`,
+    `<line x1="${x.toFixed(1)}" y1="${ACT_TOP}" x2="${x.toFixed(1)}" y2="${tempBot}" class="chart-hover-line"/>`,
+    `<circle cx="${x.toFixed(1)}" cy="${(ACT_TOP + ACT_H - s.activity * ACT_H).toFixed(1)}" r="4" class="chart-hover-dot"/>`,
+    `<rect x="${boxX.toFixed(1)}" y="${ACT_TOP + 4}" width="${boxW}" height="${boxH}" rx="4" class="chart-hover-box"/>`,
+    text,
+    `</g>`,
+  ].join('');
+}
+
 /** Renders a responsive dual-band SVG chart (activity on top, temperature below). */
 export function renderChartSvg(data: ChartData): string {
-  const w = 560;
-  const padL = 42;
-  const padR = 14;
-  const plotW = w - padL - padR;
+  const w = CHART_WIDTH;
+  const padL = PAD_L;
+  const padR = PAD_R;
 
-  const actTop = 16;
-  const actH = 112;
+  const actTop = ACT_TOP;
+  const actH = ACT_H;
   const actBot = actTop + actH;
 
-  const tempTop = 156;
-  const tempH = 78;
+  const tempTop = TEMP_TOP;
+  const tempH = TEMP_H;
   const tempBot = tempTop + tempH;
 
-  const x = (h: number): number => padL + (Math.min(data.maxHours, Math.max(0, h)) / data.maxHours) * plotW;
+  const x = (h: number): number => hoursToSvgX(h, data.maxHours);
   const yAct = (a: number): number => actBot - Math.min(1, Math.max(0, a)) * actH;
   const tempSpan = Math.max(1, data.maxTempC - data.minTempC);
   const yTemp = (t: number): number => tempBot - ((t - data.minTempC) / tempSpan) * tempH;

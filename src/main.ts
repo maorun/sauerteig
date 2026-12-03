@@ -37,7 +37,7 @@ import {
   type TargetOption,
 } from './calc';
 import { createNotifier, type NotifyOptions, type WorkerMessage } from './notify';
-import { buildChartData, renderChartSvg } from './chart';
+import { buildChartData, clientXToSvgX, renderChartHover, renderChartSvg, svgXToHours, type ChartData } from './chart';
 import {
   addCustomPreset,
   getAllPresets,
@@ -235,6 +235,77 @@ function saveInventory(): void {
 
 let tick: number | undefined;
 
+// Chart hover: the chart is redrawn each minute, so the hover position lives outside the SVG.
+let currentChart: { data: ChartData; startMs: number } | null = null;
+let hoverHours: number | null = null;
+const chartEl = document.getElementById('verlauf-chart');
+const fmtChartClock = (ms: number): string => fmtTime.format(new Date(ms));
+
+function paintChart(): void {
+  if (!currentChart) return;
+  const hover =
+    hoverHours === null ? '' : renderChartHover(currentChart.data, hoverHours, currentChart.startMs, fmtChartClock);
+  $('verlauf-chart').innerHTML = renderChartSvg(currentChart.data) + hover;
+}
+
+// Pointer events can fire faster than frames. Redraw at most once per frame, with the latest position.
+let hoverFrame: number | undefined;
+
+function hoverAt(e: PointerEvent): void {
+  if (!currentChart || !chartEl) return;
+  const rect = chartEl.getBoundingClientRect();
+  hoverHours = svgXToHours(clientXToSvgX(e.clientX, rect.left, rect.width), currentChart.data.maxHours);
+  if (hoverFrame !== undefined) return;
+  hoverFrame = window.requestAnimationFrame(() => {
+    hoverFrame = undefined;
+    paintChart();
+  });
+}
+
+function hoverEnd(): void {
+  if (hoverFrame !== undefined) {
+    window.cancelAnimationFrame(hoverFrame);
+    hoverFrame = undefined;
+  }
+  if (hoverHours === null) return;
+  hoverHours = null;
+  paintChart();
+}
+
+// Only one touch or pen pointer scrubs at a time. Events of other fingers must not end its scrub.
+let scrubPointerId: number | null = null;
+
+function scrubEnd(): void {
+  scrubPointerId = null;
+  hoverEnd();
+}
+
+if (chartEl) {
+  chartEl.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') scrubPointerId = e.pointerId;
+    // Capture on the SVG itself. The implicit touch capture targets a child that paintChart replaces.
+    try {
+      chartEl.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer can end before the handler runs. The scrub still works without capture.
+    }
+    hoverAt(e);
+  });
+  chartEl.addEventListener('pointermove', (e) => {
+    // A mouse hovers without a button. Touch and pen scrub only while in contact.
+    if (e.pointerType === 'mouse' || e.pointerId === scrubPointerId) hoverAt(e);
+  });
+  chartEl.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'mouse' && e.pointerId === scrubPointerId) scrubEnd();
+  });
+  chartEl.addEventListener('pointercancel', (e) => {
+    if (e.pointerType === 'mouse' || e.pointerId === scrubPointerId) scrubEnd();
+  });
+  chartEl.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse' && e.buttons === 0) hoverEnd();
+  });
+}
+
 // --- Notifications ---
 // The service worker shows the notifications, so they appear while the app is in the background.
 // The worker registers only in a production build, so the dev server has no notification support.
@@ -325,6 +396,8 @@ function showError(msg: string | null): void {
   $('countdown').textContent = '–';
   $('deadline').textContent = '–';
   delete $('deadline').dataset.level;
+  currentChart = null;
+  hoverEnd();
   $('verlauf-chart').innerHTML = '';
 }
 
@@ -396,7 +469,8 @@ function render(): void {
     const chartMinute = Math.floor(elapsed * 60);
     if (chartMinute !== lastChartMinute) {
       lastChartMinute = chartMinute;
-      $('verlauf-chart').innerHTML = renderChartSvg(buildChartData(timing, temp, targetTemp, leadHours, elapsed));
+      currentChart = { data: buildChartData(timing, temp, targetTemp, leadHours, elapsed), startMs: start.getTime() };
+      paintChart();
     }
     const phase = getPhase(elapsed, timing);
     // Write only on change, so the live region does not announce the same phase each second.
