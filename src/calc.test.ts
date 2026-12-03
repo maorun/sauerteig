@@ -15,6 +15,7 @@ import {
   checkStarterSupply,
   parseInventoryGrams,
   parseStarterInventory,
+  buildInventoryAfterFeed,
   serializeStarterInventory,
   parseTrackerInputs,
   parseTrackerInputsObject,
@@ -545,6 +546,18 @@ describe('starter inventory', () => {
   it('accepts an equal or larger supply', () => {
     expect(checkStarterSupply(50, 50)).toEqual({ sufficient: true, shortfall: 0 });
     expect(checkStarterSupply(80, 50)).toEqual({ sufficient: true, shortfall: 0 });
+  });
+  it('builds updated inventory after feeding and rejects invalid inputs', () => {
+    const fed = new Date('2026-12-03T18:00:00Z');
+    expect(buildInventoryAfterFeed(220.4, 'rye-whole', fed)).toEqual({
+      grams: 220,
+      flour: 'rye-whole',
+      refreshedAt: '2026-12-03T18:00:00.000Z',
+    });
+    expect(() => buildInventoryAfterFeed(0, 'rye-whole', fed)).toThrow(RangeError);
+    expect(() => buildInventoryAfterFeed(MAX_TOTAL_G + 1, 'rye-whole', fed)).toThrow(RangeError);
+    expect(() => buildInventoryAfterFeed(100, 'invalid' as never, fed)).toThrow(RangeError);
+    expect(() => buildInventoryAfterFeed(100, 'rye-whole', new Date(NaN))).toThrow(RangeError);
   });
 });
 

@@ -438,6 +438,20 @@ export function serializeStarterInventory(inventory: StarterInventory): string {
   return JSON.stringify({ grams: inventory.grams, flour: inventory.flour, refreshedAt: inventory.refreshedAt });
 }
 
+/** Builds an updated starter inventory record after feeding the given total grams at fedAt. */
+export function buildInventoryAfterFeed(totalG: number, flour: FlourType, fedAt: Date): StarterInventory {
+  if (!Number.isFinite(totalG) || totalG <= 0 || totalG > MAX_TOTAL_G) {
+    throw new RangeError(`totalG must be between 1 and ${MAX_TOTAL_G}`);
+  }
+  if (!isFlourType(flour)) {
+    throw new RangeError(`unknown flour type: ${String(flour)}`);
+  }
+  if (Number.isNaN(fedAt.getTime())) {
+    throw new RangeError('fedAt must be a valid date');
+  }
+  return { grams: Math.round(totalG), flour, refreshedAt: fedAt.toISOString() };
+}
+
 /** Upper bound for the total amount in grams, so the amounts stay finite. */
 export const MAX_TOTAL_G = 1_000_000;
 

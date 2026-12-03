@@ -1,5 +1,6 @@
 import './style.css';
 import {
+  buildInventoryAfterFeed,
   buildSchedule,
   buildTrackerInputsFromFridge,
   calcAmounts,
@@ -580,6 +581,17 @@ $('btn-start').addEventListener('click', () => {
   startEl.value = toLocalInput(now);
   store.set(now.toISOString());
   logFeeding(now);
+  const inputsResult = readTrackerInputs();
+  if (inputsResult.ok) {
+    const amountsResult = validateAmounts(calcAmounts(inputsResult.value.ratio, inputsResult.value.totalG));
+    if (amountsResult.ok) {
+      const inv = buildInventoryAfterFeed(inputsResult.value.totalG, getFlour(flourEl), now);
+      invGramsEl.value = String(inv.grams);
+      invFlourEl.value = inv.flour;
+      invTimeEl.value = toLocalInput(now);
+      saveInventory();
+    }
+  }
   render();
 });
 $('btn-reset').addEventListener('click', () => {
