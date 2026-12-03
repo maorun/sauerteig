@@ -282,6 +282,7 @@ function scrubEnd(): void {
 
 if (chartEl) {
   chartEl.addEventListener('pointerdown', (e) => {
+    // The last finger wins: a second touch takes over the scrub.
     if (e.pointerType !== 'mouse') scrubPointerId = e.pointerId;
     // Capture on the SVG itself. The implicit touch capture targets a child that paintChart replaces.
     try {
@@ -299,7 +300,13 @@ if (chartEl) {
     if (e.pointerType !== 'mouse' && e.pointerId === scrubPointerId) scrubEnd();
   });
   chartEl.addEventListener('pointercancel', (e) => {
-    if (e.pointerType === 'mouse' || e.pointerId === scrubPointerId) scrubEnd();
+    // A mouse event must not reset the pointer id of a touch scrub on a hybrid device.
+    if (e.pointerType === 'mouse') hoverEnd();
+    else if (e.pointerId === scrubPointerId) scrubEnd();
+  });
+  // The browser can drop the capture without a pointerup, for example when the element changes.
+  chartEl.addEventListener('lostpointercapture', (e) => {
+    if (e.pointerType !== 'mouse' && e.pointerId === scrubPointerId) scrubEnd();
   });
   chartEl.addEventListener('pointerleave', (e) => {
     if (e.pointerType === 'mouse' && e.buttons === 0) hoverEnd();
@@ -469,7 +476,10 @@ function render(): void {
     const chartMinute = Math.floor(elapsed * 60);
     if (chartMinute !== lastChartMinute) {
       lastChartMinute = chartMinute;
-      currentChart = { data: buildChartData(timing, temp, targetTemp, leadHours, elapsed), startMs: start.getTime() };
+      const data = buildChartData(timing, temp, targetTemp, leadHours, elapsed);
+      // A changed time range makes the old hover position meaningless, so drop it.
+      if (currentChart && currentChart.data.maxHours !== data.maxHours) hoverHours = null;
+      currentChart = { data, startMs: start.getTime() };
       paintChart();
     }
     const phase = getPhase(elapsed, timing);

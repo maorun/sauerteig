@@ -125,6 +125,11 @@ export function hoursToSvgX(hours: number, maxHours: number): number {
   return PAD_L + (Math.min(maxHours, Math.max(0, hours)) / maxHours) * plotW;
 }
 
+/** Maps a normalized activity (0..1) to an SVG y coordinate in the activity band. */
+export function activityToSvgY(activity: number): number {
+  return ACT_TOP + ACT_H - Math.min(1, Math.max(0, activity)) * ACT_H;
+}
+
 /** Maps an SVG x coordinate to elapsed hours. Positions outside the plot area snap to its edges. */
 export function svgXToHours(svgX: number, maxHours: number): number {
   const plotW = CHART_WIDTH - PAD_L - PAD_R;
@@ -164,8 +169,10 @@ export function renderChartHover(
   const s = sampleChartAt(data, hours);
   const x = hoursToSvgX(s.hours, data.maxHours);
   const tempBot = TEMP_TOP + TEMP_H;
-  const lines = [`${s.hours.toFixed(1).replace('.', ',')}h`];
-  if (startMs !== null) lines.push(formatClock(startMs + s.hours * 3_600_000));
+  // Round once, so the hours line and the clock line show the same moment.
+  const shownHours = Math.round(s.hours * 10) / 10;
+  const lines = [`${shownHours.toFixed(1).replace('.', ',')}h`];
+  if (startMs !== null) lines.push(formatClock(startMs + shownHours * 3_600_000));
   lines.push(`Aktivität ${Math.round(s.activity * 100)} %`);
   lines.push(`${s.tempC.toFixed(1).replace('.', ',')} °C`);
   const boxW = 112;
@@ -181,7 +188,7 @@ export function renderChartHover(
   return [
     `<g class="chart-hover" data-hours="${s.hours.toFixed(3)}">`,
     `<line x1="${x.toFixed(1)}" y1="${ACT_TOP}" x2="${x.toFixed(1)}" y2="${tempBot}" class="chart-hover-line"/>`,
-    `<circle cx="${x.toFixed(1)}" cy="${(ACT_TOP + ACT_H - s.activity * ACT_H).toFixed(1)}" r="4" class="chart-hover-dot"/>`,
+    `<circle cx="${x.toFixed(1)}" cy="${activityToSvgY(s.activity).toFixed(1)}" r="4" class="chart-hover-dot"/>`,
     `<rect x="${boxX.toFixed(1)}" y="${ACT_TOP + 4}" width="${boxW}" height="${boxH}" rx="4" class="chart-hover-box"/>`,
     text,
     `</g>`,
@@ -203,7 +210,7 @@ export function renderChartSvg(data: ChartData): string {
   const tempBot = tempTop + tempH;
 
   const x = (h: number): number => hoursToSvgX(h, data.maxHours);
-  const yAct = (a: number): number => actBot - Math.min(1, Math.max(0, a)) * actH;
+  const yAct = activityToSvgY;
   const tempSpan = Math.max(1, data.maxTempC - data.minTempC);
   const yTemp = (t: number): number => tempBot - ((t - data.minTempC) / tempSpan) * tempH;
 
