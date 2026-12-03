@@ -1,6 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { calcTiming } from './calc';
-import { buildChartData, estimateActivity, renderChartSvg, tempAtHours } from './chart';
+import {
+  buildChartData,
+  clientXToSvgX,
+  estimateActivity,
+  activityToSvgY,
+  hoursToSvgX,
+  renderChartHover,
+  renderChartSvg,
+  sampleChartAt,
+  svgXToHours,
+  tempAtHours,
+} from './chart';
 
 const ratio = { flour: 1, water: 1, starter: 1 };
 
@@ -83,5 +95,208 @@ describe('buildChartData and renderChartSvg', () => {
     expect(overLead).not.toContain('class="chart-now"');
     expect(overLead).not.toContain('y1="156"');
     expect(noneNow).not.toContain('class="chart-now"');
+  });
+});
+
+describe('chart hover mapping', () => {
+  const timing = calcTiming(ratio, 20, 'rye-whole', { targetTempC: 6, leadHours: 2 });
+  const data = buildChartData(timing, 20, 6, 2, null);
+
+  it('maps client pixels to viewBox units and guards an empty rect', () => {
+    expect(clientXToSvgX(150, 50, 280)).toBeCloseTo(200, 6);
+    expect(clientXToSvgX(50, 50, 280)).toBe(0);
+    expect(clientXToSvgX(10, 0, 0)).toBe(0);
+  });
+
+  it('maps SVG x to hours and clamps to the plot area', () => {
+    expect(svgXToHours(42, 10)).toBe(0);
+    expect(svgXToHours(560 - 14, 10)).toBe(10);
+    expect(svgXToHours(0, 10)).toBe(0);
+    expect(svgXToHours(999, 10)).toBe(10);
+    expect(svgXToHours(42 + (560 - 56) / 2, 10)).toBeCloseTo(5, 6);
+  });
+
+  it('maps activity to SVG y inside the activity band and clamps', () => {
+    expect(activityToSvgY(0)).toBe(128);
+    expect(activityToSvgY(1)).toBe(16);
+    expect(activityToSvgY(-1)).toBe(128);
+    expect(activityToSvgY(2)).toBe(16);
+  });
+
+  it('maps hours to SVG x and round-trips with svgXToHours', () => {
+    expect(hoursToSvgX(0, 10)).toBe(42);
+    expect(hoursToSvgX(10, 10)).toBe(560 - 14);
+    expect(hoursToSvgX(-3, 10)).toBe(42);
+    expect(hoursToSvgX(99, 10)).toBe(560 - 14);
+    expect(svgXToHours(hoursToSvgX(3.7, 10), 10)).toBeCloseTo(3.7, 6);
+  });
+
+  it('interpolates activity and temperature on the curve and clamps outside the range', () => {
+    const peak = sampleChartAt(data, timing.peakHours);
+    expect(peak.activity).toBeCloseTo(1, 6);
+    expect(sampleChartAt(data, 1).tempC).toBe(20);
+    const a = data.points[10];
+    const b = data.points[11];
+    const mid = sampleChartAt(data, (a.hours + b.hours) / 2);
+    expect(mid.activity).toBeCloseTo((a.activity + b.activity) / 2, 6);
+    expect(mid.tempC).toBeCloseTo((a.tempC + b.tempC) / 2, 6);
+    expect(sampleChartAt(data, -5).hours).toBe(0);
+    expect(sampleChartAt(data, 1e6).hours).toBe(data.maxHours);
+    expect(sampleChartAt({ ...data, points: [] }, 1).activity).toBe(0);
+  });
+});
+
+describe('renderChartHover', () => {
+  const timing = calcTiming(ratio, 20, 'rye-whole', { targetTempC: 6, leadHours: 2 });
+  const data = buildChartData(timing, 20, 6, 2, null);
+  const clock = (ms: number): string => `T${ms}`;
+
+  it('draws a vertical line at the pointer x across both bands', () => {
+    const svg = renderChartHover(data, data.maxHours / 2, null, clock);
+    const m = svg.match(/<line x1="([^"]+)" y1="16" x2="([^"]+)" y2="234" class="chart-hover-line"/);
+    expect(m).not.toBeNull();
+    expect(Number(m![1])).toBeCloseTo(42 + (560 - 56) / 2, 1);
+    expect(m![1]).toBe(m![2]);
+    expect(svg).toContain('class="chart-hover-dot"');
+  });
+
+  it('shows elapsed hours, activity and temperature, and no clock without a start time', () => {
+    const svg = renderChartHover(data, 1, null, clock);
+    expect(svg).toContain('>1,0h<');
+    expect(renderChartHover(data, 12.34, null, clock)).toContain('>12,3h<');
+    expect(svg).toContain('20,0 °C');
+    expect(svg).toMatch(/Aktivität \d+ %/);
+    expect(svg).not.toContain('>T');
+  });
+
+  it('derives the clock time from the rounded hours shown in the readout', () => {
+    const svg = renderChartHover(data, 1.04, 0, clock);
+    expect(svg).toContain('>1,0h<');
+    expect(svg).toContain(`>T${1.0 * 3_600_000}<`);
+  });
+
+  it('places the dot with the same activity mapping as the curve', () => {
+    const svg = renderChartHover(data, timing.peakHours, null, clock);
+    expect(svg).toMatch(/<circle cx="[^"]+" cy="16\.0" r="4"/);
+  });
+
+  it('adds the clock time when a start time is set', () => {
+    const svg = renderChartHover(data, 2, 1_000_000, clock);
+    expect(svg).toContain(`>T${1_000_000 + 2 * 3_600_000}<`);
+  });
+
+  it('keeps the readout box inside the chart near the right edge', () => {
+    const svg = renderChartHover(data, data.maxHours, null, clock);
+    const box = svg.match(/<rect x="([^"]+)" y="20" width="112"/);
+    expect(box).not.toBeNull();
+    expect(Number(box![1]) + 112).toBeLessThanOrEqual(560 - 14);
+    const left = renderChartHover(data, 0, null, clock).match(/<rect x="([^"]+)" y="20" width="112"/);
+    expect(Number(left![1])).toBeGreaterThan(42);
+  });
+
+  it('is never part of the static chart', () => {
+    expect(renderChartSvg(data)).not.toContain('chart-hover');
+  });
+});
+
+/** Returns the declarations of every CSS rule whose selector list contains the given selector. */
+function cssDeclarations(css: string, selector: string): string {
+  return [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => m[1].split(',').some((sel) => sel.trim() === selector))
+    .map((m) => m[2])
+    .join(';');
+}
+
+/** Returns the source between the braces of the first `{` after the marker, with brace counting. */
+function bodyAfter(src: string, marker: string): string {
+  const start = src.indexOf(marker);
+  expect(start).toBeGreaterThanOrEqual(0);
+  const open = src.indexOf('{', start);
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    if (src[i] === '}' && --depth === 0) return src.slice(open + 1, i);
+  }
+  throw new Error(`unbalanced braces after ${marker}`);
+}
+
+describe('chart hover styles', () => {
+  const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+
+  it('never blocks the pointer and keeps vertical page scroll on the chart', () => {
+    expect(cssDeclarations(css, '.chart-hover')).toMatch(/pointer-events:\s*none/);
+    expect(cssDeclarations(css, '.chart-svg')).toMatch(/touch-action:\s*pan-y/);
+  });
+});
+
+describe('chart pointer wiring', () => {
+  const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
+
+  it('registers each pointer event on the chart', () => {
+    for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) {
+      expect(main).toMatch(new RegExp(`chartEl\\.addEventListener\\(\\s*'${ev}'`));
+    }
+  });
+
+  it('captures the pointer on the SVG for every pointer type and survives a capture error', () => {
+    const down = bodyAfter(main, "chartEl.addEventListener('pointerdown'");
+    expect(down).toContain('chartEl.setPointerCapture(e.pointerId)');
+    expect(down).toMatch(/try\s*\{[^}]*setPointerCapture[^}]*\}\s*catch/);
+    expect(down).not.toMatch(/if\s*\([^)]*pointerType[^)]*\)\s*chartEl\.setPointerCapture/);
+    expect(down.indexOf('catch')).toBeLessThan(down.indexOf('hoverAt(e)'));
+  });
+
+  it('scrubs a mouse without a button and touch or pen only for the active pointer', () => {
+    const down = bodyAfter(main, "chartEl.addEventListener('pointerdown'");
+    expect(down).toMatch(/pointerType\s*!==\s*'mouse'\)\s*scrubPointerId\s*=\s*e\.pointerId/);
+    const move = bodyAfter(main, "chartEl.addEventListener('pointermove'");
+    expect(move).toMatch(/e\.pointerType\s*===\s*'mouse'\s*\|\|\s*e\.pointerId\s*===\s*scrubPointerId\)\s*hoverAt\(e\)/);
+    const leave = bodyAfter(main, "chartEl.addEventListener('pointerleave'");
+    expect(leave).toMatch(/e\.pointerType\s*===\s*'mouse'\s*&&\s*e\.buttons\s*===\s*0\)\s*hoverEnd\(\)/);
+  });
+
+  it('ends the scrub only for the active pointer and resets the pointer id', () => {
+    const up = bodyAfter(main, "chartEl.addEventListener('pointerup'");
+    expect(up).toMatch(/e\.pointerType\s*!==\s*'mouse'\s*&&\s*e\.pointerId\s*===\s*scrubPointerId\)\s*scrubEnd\(\)/);
+    const cancel = bodyAfter(main, "chartEl.addEventListener('pointercancel'");
+    expect(cancel).toMatch(/if\s*\(e\.pointerType\s*===\s*'mouse'\)\s*hoverEnd\(\)/);
+    expect(cancel).toMatch(/else\s+if\s*\(e\.pointerId\s*===\s*scrubPointerId\)\s*scrubEnd\(\)/);
+    const end = bodyAfter(main, 'function scrubEnd()');
+    expect(end).toMatch(/scrubPointerId\s*=\s*null/);
+    expect(end).toContain('hoverEnd()');
+  });
+
+  it('ends the scrub when the browser drops the pointer capture', () => {
+    const lost = bodyAfter(main, "chartEl.addEventListener('lostpointercapture'");
+    expect(lost).toMatch(/e\.pointerType\s*!==\s*'mouse'\s*&&\s*e\.pointerId\s*===\s*scrubPointerId\)\s*scrubEnd\(\)/);
+  });
+
+  it('hides the indicator and cancels a queued frame when the interaction ends', () => {
+    const end = bodyAfter(main, 'function hoverEnd()');
+    expect(end).toMatch(/hoverHours\s*=\s*null/);
+    expect(end).toContain('cancelAnimationFrame(hoverFrame)');
+    expect(end).toMatch(/if\s*\(hoverHours\s*===\s*null\)\s*return/);
+    expect(end.search(/if\s*\(hoverHours\s*===\s*null\)/)).toBeLessThan(end.search(/hoverHours\s*=\s*null/));
+    // Without the repaint, the line stays visible until the next minute redraw.
+    expect(end.indexOf('paintChart()')).toBeGreaterThan(end.search(/hoverHours\s*=\s*null/));
+  });
+
+  it('coalesces redraws to one per animation frame', () => {
+    const at = bodyAfter(main, 'function hoverAt(');
+    expect(at).toMatch(/if\s*\(hoverFrame\s*!==\s*undefined\)\s*return/);
+    expect(at).toContain('requestAnimationFrame');
+  });
+
+  it('drops the hover position when the chart range changes', () => {
+    expect(main).toMatch(/currentChart\.data\.maxHours\s*!==\s*data\.maxHours\)\s*hoverHours\s*=\s*null/);
+  });
+
+  it('clears the hover state when the inputs turn invalid', () => {
+    const err = bodyAfter(main, 'function showError(');
+    expect(err).toMatch(/currentChart\s*=\s*null/);
+    expect(err).toContain('hoverEnd()');
+    // showError(null) runs on each valid render, so the early return must come before the reset.
+    expect(err.indexOf('if (msg === null) return;')).toBeGreaterThanOrEqual(0);
+    expect(err.indexOf('if (msg === null) return;')).toBeLessThan(err.indexOf('hoverEnd()'));
   });
 });
