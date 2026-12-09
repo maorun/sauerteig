@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampRatioSliderValue,
   type Validated,
   validateAmounts,
   validateFedTime,
@@ -153,5 +154,24 @@ describe('validateFedTime', () => {
   });
   it('rejects an invalid value', () => {
     expect(err(validateFedTime('x', now))).toBe('Zeit des Fütterns ungültig.');
+  });
+});
+
+describe('clampRatioSliderValue', () => {
+  it('clamps values to [0.5, 4] rounded to 0.1 steps', () => {
+    expect(clampRatioSliderValue('0.5')).toBe(0.5);
+    expect(clampRatioSliderValue('1')).toBe(1);
+    expect(clampRatioSliderValue('4')).toBe(4);
+    expect(clampRatioSliderValue('2.34')).toBe(2.3);
+    expect(clampRatioSliderValue('1,7')).toBe(1.7);
+    expect(clampRatioSliderValue('0.1')).toBe(0.5);
+    expect(clampRatioSliderValue('-1')).toBe(0.5);
+    expect(clampRatioSliderValue('10')).toBe(4);
+  });
+
+  it('returns null for empty or non-numeric input', () => {
+    expect(clampRatioSliderValue('')).toBeNull();
+    expect(clampRatioSliderValue('  ')).toBeNull();
+    expect(clampRatioSliderValue('abc')).toBeNull();
   });
 });

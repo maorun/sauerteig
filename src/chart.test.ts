@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { calcTiming } from './calc';
 import {
   buildChartData,
+  buildLastFeedingChartData,
   clientXToSvgX,
   estimateActivity,
   activityToSvgY,
@@ -261,7 +262,7 @@ describe('chart pointer wiring', () => {
     const cancel = bodyAfter(main, "chartEl.addEventListener('pointercancel'");
     expect(cancel).toMatch(/if\s*\(e\.pointerType\s*===\s*'mouse'\)\s*hoverEnd\(\)/);
     expect(cancel).toMatch(/else\s+if\s*\(e\.pointerId\s*===\s*scrubPointerId\)\s*scrubEnd\(\)/);
-    const end = bodyAfter(main, 'function scrubEnd()');
+    const end = bodyAfter(main, 'const scrubEnd =');
     expect(end).toMatch(/scrubPointerId\s*=\s*null/);
     expect(end).toContain('hoverEnd()');
   });
@@ -272,31 +273,68 @@ describe('chart pointer wiring', () => {
   });
 
   it('hides the indicator and cancels a queued frame when the interaction ends', () => {
-    const end = bodyAfter(main, 'function hoverEnd()');
+    const end = bodyAfter(main, 'const hoverEnd =');
     expect(end).toMatch(/hoverHours\s*=\s*null/);
     expect(end).toContain('cancelAnimationFrame(hoverFrame)');
     expect(end).toMatch(/if\s*\(hoverHours\s*===\s*null\)\s*return/);
     expect(end.search(/if\s*\(hoverHours\s*===\s*null\)/)).toBeLessThan(end.search(/hoverHours\s*=\s*null/));
     // Without the repaint, the line stays visible until the next minute redraw.
-    expect(end.indexOf('paintChart()')).toBeGreaterThan(end.search(/hoverHours\s*=\s*null/));
+    expect(end.indexOf('paint()')).toBeGreaterThan(end.search(/hoverHours\s*=\s*null/));
   });
 
   it('coalesces redraws to one per animation frame', () => {
-    const at = bodyAfter(main, 'function hoverAt(');
+    const at = bodyAfter(main, 'const hoverAt =');
     expect(at).toMatch(/if\s*\(hoverFrame\s*!==\s*undefined\)\s*return/);
     expect(at).toContain('requestAnimationFrame');
   });
 
   it('drops the hover position when the chart range changes', () => {
-    expect(main).toMatch(/currentChart\.data\.maxHours\s*!==\s*data\.maxHours\)\s*hoverHours\s*=\s*null/);
+    expect(main).toMatch(/state\.data\.maxHours\s*!==\s*data\.maxHours\)\s*hoverHours\s*=\s*null/);
   });
 
   it('clears the hover state when the inputs turn invalid', () => {
     const err = bodyAfter(main, 'function showError(');
-    expect(err).toMatch(/currentChart\s*=\s*null/);
-    expect(err).toContain('hoverEnd()');
+    expect(err).toContain('currentChartSlot.clear()');
     // showError(null) runs on each valid render, so the early return must come before the reset.
     expect(err.indexOf('if (msg === null) return;')).toBeGreaterThanOrEqual(0);
-    expect(err.indexOf('if (msg === null) return;')).toBeLessThan(err.indexOf('hoverEnd()'));
+    expect(err.indexOf('if (msg === null) return;')).toBeLessThan(err.indexOf('currentChartSlot.clear()'));
+  });
+
+  it('wires both chart slots, refreshes last chart on log render, and syncs ratio sliders', () => {
+    expect(main).toContain("createChartSlot('verlauf-chart')");
+    expect(main).toContain("createChartSlot('verlauf-chart-last')");
+    const logFn = bodyAfter(main, 'function renderLog()');
+    expect(logFn).toContain('renderLastChart()');
+    expect(main).toContain('window.setInterval(renderLastChart, 60_000)');
+
+    const formInput = bodyAfter(main, "document.getElementById('form')?.addEventListener('input'");
+    expect(formInput).toMatch(/sliderPair\[0\]\.value\s*=\s*sliderPair\[1\]\.value/);
+    expect(formInput).toContain('syncSliderFromInput(inputPair[0], inputPair[1])');
+
+    const applyInputs = bodyAfter(main, 'function applyTrackerInputs(');
+    expect(applyInputs).toContain('syncAllRatioSliders()');
+
+    const targetApply = bodyAfter(main, "tBodyEl.addEventListener('click'");
+    expect(targetApply).toContain('syncAllRatioSliders()');
+  });
+});
+
+describe('buildLastFeedingChartData', () => {
+  it('builds chart data and startMs from a logged feeding entry', () => {
+    const startMs = Date.UTC(2026, 11, 9, 10, 0, 0);
+    const nowMs = startMs + 3 * 3_600_000;
+    const result = buildLastFeedingChartData(
+      {
+        at: new Date(startMs).toISOString(),
+        ratio: { flour: 2, water: 2, starter: 1 },
+        tempC: 24,
+        flour: 'rye-whole',
+      },
+      nowMs,
+    );
+    expect(result.startMs).toBe(startMs);
+    expect(result.data.elapsedHours).toBe(3);
+    expect(result.data.leadHours).toBe(0);
+    expect(renderChartSvg(result.data)).toContain('chart-now');
   });
 });

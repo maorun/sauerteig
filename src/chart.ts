@@ -1,4 +1,4 @@
-import { COOLING_TAU_H, MAX_TEMP_C, MIN_TEMP_C, type Timing } from './calc';
+import { COOLING_TAU_H, MAX_TEMP_C, MIN_TEMP_C, calcTiming, type FeedingEntry, type Timing } from './calc';
 
 export interface ChartPoint {
   hours: number;
@@ -97,6 +97,17 @@ export function buildChartData(
     windowEndHours: timing.windowEndHours,
     rescueEndHours: timing.rescueEndHours,
     elapsedHours,
+  };
+}
+
+/** Builds chart data for a logged feeding entry at the given current timestamp. */
+export function buildLastFeedingChartData(entry: FeedingEntry, nowMs: number): { data: ChartData; startMs: number } {
+  const startMs = new Date(entry.at).getTime();
+  const elapsedHours = (nowMs - startMs) / 3_600_000;
+  const timing = calcTiming(entry.ratio, entry.tempC, entry.flour);
+  return {
+    data: buildChartData(timing, entry.tempC, entry.tempC, 0, elapsedHours),
+    startMs,
   };
 }
 

@@ -54,8 +54,20 @@ describe('index.html structure', () => {
       'tracker-goal',
       's-lead',
       'verlauf-chart',
+      'verlauf-chart-last',
+      'ratio-flour-slider',
+      'ratio-water-slider',
+      'ratio-starter-slider',
     ]) {
       expect(tracker).toContain(`id="${id}"`);
+    }
+    expect(tracker.indexOf('id="verlauf-chart"')).toBeLessThan(tracker.indexOf('id="ratio-flour"'));
+    expect(tracker.indexOf('id="h-phase"')).toBeLessThan(tracker.indexOf('id="verlauf-chart-last"'));
+    expect(tracker.indexOf('id="verlauf-chart-last"')).toBeLessThan(tracker.indexOf('id="h-log"'));
+    for (const part of ['flour', 'water', 'starter']) {
+      expect(tracker).toMatch(
+        new RegExp(`id="ratio-${part}-slider"[^>]*type="range"[^>]*min="0\\.5"[^>]*max="4"[^>]*step="0\\.1"`),
+      );
     }
   });
   it('has a fridge panel with duration select, re-feed output and no tracker form', () => {
