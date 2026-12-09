@@ -48,6 +48,7 @@ import {
   addFeedingEntry,
   removeFeedingEntry,
   feedingIntervals,
+  formatFeedingSummary,
   parseFeedingLog,
   serializeFeedingLog,
   MAX_FEEDING_LOG,
@@ -839,8 +840,38 @@ describe('feeding log', () => {
   });
 
   it('round-trips the stored log', () => {
-    const log = [entry(0), entry(3)];
+    const log = [entry(0), { ...entry(3), targetTempC: 6, leadHours: 2 }];
     expect(parseFeedingLog(serializeFeedingLog(log))).toEqual(log);
+  });
+
+  it('rejects out-of-range or non-number targetTempC or leadHours and accepts boundaries', () => {
+    const minEntry = { ...entry(0), targetTempC: 4, leadHours: 0 };
+    const maxEntry = { ...entry(0), targetTempC: 38, leadHours: 48 };
+    expect(parseFeedingLog(serializeFeedingLog([minEntry, maxEntry]))).toEqual([minEntry, maxEntry]);
+
+    expect(() => addFeedingEntry([], { ...entry(0), targetTempC: 99 })).toThrow(RangeError);
+    expect(() => addFeedingEntry([], { ...entry(0), leadHours: -1 })).toThrow(RangeError);
+    expect(parseFeedingLog(JSON.stringify([{ ...entry(0), targetTempC: 1 }]))).toBeNull();
+    expect(parseFeedingLog(JSON.stringify([{ ...entry(0), targetTempC: '6' }]))).toBeNull();
+    expect(parseFeedingLog(JSON.stringify([{ ...entry(0), targetTempC: null }]))).toBeNull();
+    expect(parseFeedingLog(JSON.stringify([{ ...entry(0), leadHours: 99 }]))).toBeNull();
+    expect(parseFeedingLog(JSON.stringify([{ ...entry(0), leadHours: '2' }]))).toBeNull();
+    expect(parseFeedingLog(JSON.stringify([{ ...entry(0), leadHours: null }]))).toBeNull();
+  });
+
+  it('formats feeding summary with optional targetTempC and leadHours branches', () => {
+    const fmt = {
+      formatDateTime: () => 'Mi, 09.12., 10:00',
+      formatNum: (n: number) => String(n).replace('.', ','),
+      formatDuration: (h: number) => `${h} h 00 min`,
+    };
+    expect(formatFeedingSummary(entry(0), fmt)).toBe('Mi, 09.12., 10:00 – 1 : 1 : 1, 24 °C, Weizenmehl (Type 550)');
+    expect(formatFeedingSummary({ ...entry(0), targetTempC: 24, leadHours: 0 }, fmt)).toBe(
+      'Mi, 09.12., 10:00 – 1 : 1 : 1, 24 °C, Weizenmehl (Type 550)',
+    );
+    expect(formatFeedingSummary({ ...entry(0), targetTempC: 6, leadHours: 2 }, fmt)).toBe(
+      'Mi, 09.12., 10:00 – 1 : 1 : 1, 24 → 6 °C, 2 h 00 min Anspringzeit, Weizenmehl (Type 550)',
+    );
   });
 
   it('accepts exactly 20 stored entries', () => {

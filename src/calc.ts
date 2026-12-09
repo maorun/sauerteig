@@ -630,6 +630,8 @@ export interface FeedingEntry {
   at: string;
   ratio: Ratio;
   tempC: number;
+  targetTempC?: number;
+  leadHours?: number;
   flour: FlourType;
 }
 
@@ -638,20 +640,36 @@ export const MAX_FEEDING_LOG = 20;
 
 function isFeedingEntry(value: unknown): value is FeedingEntry {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const { at, ratio, tempC, flour } = value as Record<string, unknown>;
+  const { at, ratio, tempC, targetTempC, leadHours, flour } = value as Record<string, unknown>;
   if (typeof at !== 'string' || !ISO_TIMESTAMP.test(at) || Number.isNaN(new Date(at).getTime())) return false;
   if (typeof ratio !== 'object' || ratio === null || Array.isArray(ratio)) return false;
   const r = ratio as Record<string, unknown>;
   const isPart = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= MAX_RATIO_PART;
+  const isTemp = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= MIN_TEMP_C && n <= MAX_TEMP_C;
   if (!isPart(r.flour) || !isPart(r.water) || !isPart(r.starter)) return false;
-  if (typeof tempC !== 'number' || !Number.isFinite(tempC) || tempC < MIN_TEMP_C || tempC > MAX_TEMP_C) return false;
+  if (!isTemp(tempC)) return false;
+  if (targetTempC !== undefined && !isTemp(targetTempC)) return false;
+  if (leadHours !== undefined && (typeof leadHours !== 'number' || !Number.isFinite(leadHours) || leadHours < 0 || leadHours > MAX_LEAD_HOURS)) {
+    return false;
+  }
   return isFlourType(flour);
+}
+
+function cloneFeedingEntry(entry: FeedingEntry): FeedingEntry {
+  return {
+    at: entry.at,
+    ratio: { ...entry.ratio },
+    tempC: entry.tempC,
+    ...(entry.targetTempC !== undefined ? { targetTempC: entry.targetTempC } : {}),
+    ...(entry.leadHours !== undefined ? { leadHours: entry.leadHours } : {}),
+    flour: entry.flour,
+  };
 }
 
 /** Appends an entry, keeps the log sorted oldest first, and drops entries above MAX_FEEDING_LOG. Does not change the input. */
 export function addFeedingEntry(log: readonly FeedingEntry[], entry: FeedingEntry): FeedingEntry[] {
   if (!isFeedingEntry(entry)) throw new RangeError('invalid feeding entry');
-  return [...log, { at: entry.at, ratio: { ...entry.ratio }, tempC: entry.tempC, flour: entry.flour }]
+  return [...log, cloneFeedingEntry(entry)]
     .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
     .slice(-MAX_FEEDING_LOG);
 }
@@ -672,14 +690,33 @@ export function parseFeedingLog(raw: string | null): FeedingEntry[] | null {
     return null;
   }
   if (!Array.isArray(data) || data.length > MAX_FEEDING_LOG || !data.every(isFeedingEntry)) return null;
-  return data.map((e) => ({ at: e.at, ratio: { ...e.ratio }, tempC: e.tempC, flour: e.flour }));
+  return data.map(cloneFeedingEntry);
 }
 
 export function serializeFeedingLog(log: readonly FeedingEntry[]): string {
-  return JSON.stringify(log.map((e) => ({ at: e.at, ratio: e.ratio, tempC: e.tempC, flour: e.flour })));
+  return JSON.stringify(log.map(cloneFeedingEntry));
 }
 
 /** Hours between each entry and the one before it. The first entry has null. A clock change gives 0, never a negative value. */
 export function feedingIntervals(log: readonly FeedingEntry[]): (number | null)[] {
   return log.map((e, i) => (i === 0 ? null : Math.max(0, new Date(e.at).getTime() - new Date(log[i - 1].at).getTime()) / 3_600_000));
+}
+
+export interface FeedingSummaryFormatters {
+  formatDateTime: (date: Date) => string;
+  formatNum: (n: number) => string;
+  formatDuration: (hours: number) => string;
+}
+
+/** Formats one feeding log entry for display, including optional target temperature and lead hours. */
+export function formatFeedingSummary(entry: FeedingEntry, fmt: FeedingSummaryFormatters): string {
+  const tempText =
+    entry.targetTempC !== undefined && entry.targetTempC !== entry.tempC
+      ? `${fmt.formatNum(entry.tempC)} → ${fmt.formatNum(entry.targetTempC)} °C`
+      : `${fmt.formatNum(entry.tempC)} °C`;
+  const leadText = entry.leadHours !== undefined && entry.leadHours > 0 ? `, ${fmt.formatDuration(entry.leadHours)} Anspringzeit` : '';
+  return (
+    `${fmt.formatDateTime(new Date(entry.at))} – ${entry.ratio.flour} : ${entry.ratio.water} : ${entry.ratio.starter}, ` +
+    `${tempText}${leadText}, ${FLOUR_LABELS[entry.flour]}`
+  );
 }
