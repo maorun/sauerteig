@@ -158,15 +158,15 @@ describe('validateFedTime', () => {
 });
 
 describe('clampRatioSliderValue', () => {
-  it('clamps values to [0.5, 4] rounded to 0.1 steps', () => {
+  it('clamps values to [0.5, 10] rounded to 0.1 steps', () => {
     expect(clampRatioSliderValue('0.5')).toBe(0.5);
     expect(clampRatioSliderValue('1')).toBe(1);
-    expect(clampRatioSliderValue('4')).toBe(4);
+    expect(clampRatioSliderValue('10')).toBe(10);
     expect(clampRatioSliderValue('2.34')).toBe(2.3);
     expect(clampRatioSliderValue('1,7')).toBe(1.7);
     expect(clampRatioSliderValue('0.1')).toBe(0.5);
     expect(clampRatioSliderValue('-1')).toBe(0.5);
-    expect(clampRatioSliderValue('10')).toBe(4);
+    expect(clampRatioSliderValue('15')).toBe(10);
   });
 
   it('returns null for empty or non-numeric input', () => {
