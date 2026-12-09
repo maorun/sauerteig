@@ -347,6 +347,12 @@ describe('chart pointer wiring', () => {
     expect(logClick.indexOf('store.set(serializeFeedingLog(feedingLog), LOG_KEY)')).toBeLessThan(
       logClick.indexOf('renderLog()'),
     );
+
+    const logFeedingFn = bodyAfter(main, 'function logFeeding(');
+    expect(logFeedingFn).toContain('validateTemp(targetTempEl.value)');
+    expect(logFeedingFn).toContain('validateLeadHours(leadHoursEl.value)');
+    expect(logFeedingFn).toContain('targetTempC: targetTemp.value');
+    expect(logFeedingFn).toContain('leadHours: leadHours.value');
   });
 });
 
@@ -386,5 +392,28 @@ describe('buildLastFeedingChartData', () => {
     const nowMatch = svg.match(/<line x1="([^"]+)" y1="16" x2="([^"]+)" y2="234" class="chart-now"/);
     expect(nowMatch).not.toBeNull();
     expect(Number(nowMatch![1])).toBeCloseTo(560 - 14, 1);
+  });
+
+  it('evaluates targetTempC and leadHours when present on the feeding entry', () => {
+    const startMs = Date.UTC(2026, 11, 9, 10, 0, 0);
+    const nowMs = startMs + 3 * 3_600_000;
+    const base = buildLastFeedingChartData(
+      { at: new Date(startMs).toISOString(), ratio: { flour: 1, water: 1, starter: 1 }, tempC: 24, flour: 'rye-whole' },
+      nowMs,
+    );
+    const cooled = buildLastFeedingChartData(
+      {
+        at: new Date(startMs).toISOString(),
+        ratio: { flour: 1, water: 1, starter: 1 },
+        tempC: 24,
+        targetTempC: 6,
+        leadHours: 2,
+        flour: 'rye-whole',
+      },
+      nowMs,
+    );
+    expect(cooled.data.leadHours).toBe(2);
+    expect(cooled.data.minTempC).toBeLessThan(base.data.minTempC);
+    expect(cooled.data.peakHours).toBeGreaterThan(base.data.peakHours);
   });
 });

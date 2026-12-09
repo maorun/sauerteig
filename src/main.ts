@@ -33,6 +33,7 @@ import {
   addFeedingEntry,
   removeFeedingEntry,
   feedingIntervals,
+  formatFeedingSummary,
   parseFeedingLog,
   serializeFeedingLog,
   type PhaseName,
@@ -609,12 +610,11 @@ const chartLastMetaEl = $('chart-last-meta');
 const chartLastEmptyEl = $('chart-last-empty');
 const chartLastWrapEl = $('chart-last-wrap');
 
-function formatFeedingSummary(entry: FeedingEntry): string {
-  return (
-    `${fmtDateTime.format(new Date(entry.at))} – ${entry.ratio.flour} : ${entry.ratio.water} : ${entry.ratio.starter}, ` +
-    `${fmtNum(entry.tempC)} °C, ${FLOUR_LABELS[entry.flour]}`
-  );
-}
+const feedingSummaryFmt = {
+  formatDateTime: (date: Date) => fmtDateTime.format(date),
+  formatNum: (n: number) => fmtNum(n),
+  formatDuration: (hours: number) => fmtDuration(hours),
+};
 
 function renderLastChart(): void {
   const lastEntry = feedingLog[feedingLog.length - 1];
@@ -627,7 +627,7 @@ function renderLastChart(): void {
     return;
   }
   chartLastMetaEl.hidden = false;
-  chartLastMetaEl.textContent = formatFeedingSummary(lastEntry);
+  chartLastMetaEl.textContent = formatFeedingSummary(lastEntry, feedingSummaryFmt);
   chartLastEmptyEl.hidden = true;
   chartLastWrapEl.hidden = false;
   const { data, startMs } = buildLastFeedingChartData(lastEntry, Date.now());
@@ -647,7 +647,8 @@ function renderLog(): void {
     row.className = 'log-row';
     const text = document.createElement('span');
     text.className = 'log-text';
-    text.textContent = formatFeedingSummary(e) + (gap === null ? '' : ` – ${fmtDuration(gap)} nach der vorigen Fütterung`);
+    text.textContent =
+      formatFeedingSummary(e, feedingSummaryFmt) + (gap === null ? '' : ` – ${fmtDuration(gap)} nach der vorigen Fütterung`);
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
     delBtn.className = 'secondary log-delete';
@@ -674,8 +675,17 @@ function logFeeding(at: Date): void {
   // Only valid inputs make an entry, so the log never holds a value the tracker rejects.
   const ratio = validateRatio(ratioFlourEl.value, ratioWaterEl.value, ratioStarterEl.value);
   const temp = validateTemp(tempEl.value);
-  if (!ratio.ok || !temp.ok) return;
-  feedingLog = addFeedingEntry(feedingLog, { at: at.toISOString(), ratio: ratio.value, tempC: temp.value, flour: getFlour(flourEl) });
+  const targetTemp = validateTemp(targetTempEl.value);
+  const leadHours = validateLeadHours(leadHoursEl.value);
+  if (!ratio.ok || !temp.ok || !targetTemp.ok || !leadHours.ok) return;
+  feedingLog = addFeedingEntry(feedingLog, {
+    at: at.toISOString(),
+    ratio: ratio.value,
+    tempC: temp.value,
+    targetTempC: targetTemp.value,
+    leadHours: leadHours.value,
+    flour: getFlour(flourEl),
+  });
   store.set(serializeFeedingLog(feedingLog), LOG_KEY);
   renderLog();
 }
