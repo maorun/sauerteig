@@ -316,6 +316,26 @@ describe('chart pointer wiring', () => {
 
     const targetApply = bodyAfter(main, "tBodyEl.addEventListener('click'");
     expect(targetApply).toContain('syncAllRatioSliders()');
+
+    const startBtn = bodyAfter(main, "$('btn-start').addEventListener('click'");
+    expect(startBtn).toContain('recordFeeding(new Date())');
+
+    const saveStartBtn = bodyAfter(main, "$('btn-save-start').addEventListener('click'");
+    expect(saveStartBtn).toContain('validateStart(startEl.value)');
+    expect(saveStartBtn).toMatch(/if\s*\(!startResult\.ok\)\s*return\s+showError\(startResult\.error\)/);
+    expect(saveStartBtn).toContain('recordFeeding(startResult.value)');
+    expect(saveStartBtn.indexOf('showError(startResult.error)')).toBeLessThan(
+      saveStartBtn.indexOf('recordFeeding(startResult.value)'),
+    );
+
+    const recordFn = bodyAfter(main, 'function recordFeeding(');
+    expect(recordFn).toContain('existingInvTime.getTime() <= at.getTime()');
+    expect(recordFn).toMatch(/if\s*\(shouldUpdateInventory\s*&&\s*inputsResult\.ok\)/);
+
+    const errFn = bodyAfter(main, 'function showError(');
+    expect(errFn).toContain('window.clearInterval(tick)');
+    expect(errFn.indexOf('if (msg === null) return;')).toBeGreaterThanOrEqual(0);
+    expect(errFn.indexOf('if (msg === null) return;')).toBeLessThan(errFn.indexOf('window.clearInterval(tick)'));
   });
 });
 

@@ -648,10 +648,12 @@ function isFeedingEntry(value: unknown): value is FeedingEntry {
   return isFlourType(flour);
 }
 
-/** Appends an entry (oldest first) and drops the oldest entries above MAX_FEEDING_LOG. Does not change the input. */
+/** Appends an entry, keeps the log sorted oldest first, and drops entries above MAX_FEEDING_LOG. Does not change the input. */
 export function addFeedingEntry(log: readonly FeedingEntry[], entry: FeedingEntry): FeedingEntry[] {
   if (!isFeedingEntry(entry)) throw new RangeError('invalid feeding entry');
-  return [...log, { at: entry.at, ratio: { ...entry.ratio }, tempC: entry.tempC, flour: entry.flour }].slice(-MAX_FEEDING_LOG);
+  return [...log, { at: entry.at, ratio: { ...entry.ratio }, tempC: entry.tempC, flour: entry.flour }]
+    .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
+    .slice(-MAX_FEEDING_LOG);
 }
 
 /** Parses the stored log. Returns null for missing or corrupt data, so the caller starts with an empty log. */

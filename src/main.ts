@@ -120,7 +120,7 @@ const fmtDuration = (hours: number): string => {
 
 const toLocalInput = (d: Date): string => {
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${String(d.getFullYear()).padStart(4, '0')}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
 const flourEl = $<HTMLSelectElement>('flour');
@@ -444,6 +444,7 @@ function showError(msg: string | null): void {
   errorEl.hidden = msg === null;
   errorEl.textContent = msg ?? '';
   if (msg === null) return;
+  window.clearInterval(tick);
   notifier.cancel();
   updateSupplyWarning(null);
   // Clear stale results so the page never shows values for invalid input.
@@ -657,23 +658,35 @@ function logFeeding(at: Date): void {
   renderLog();
 }
 
-$('btn-start').addEventListener('click', () => {
-  const now = new Date();
-  startEl.value = toLocalInput(now);
-  store.set(now.toISOString());
-  logFeeding(now);
+function recordFeeding(at: Date): void {
+  startEl.value = toLocalInput(at);
+  store.set(at.toISOString());
+  logFeeding(at);
+  const existingInvTime = new Date(invTimeEl.value);
+  const shouldUpdateInventory =
+    invTimeEl.value.trim() === '' || Number.isNaN(existingInvTime.getTime()) || existingInvTime.getTime() <= at.getTime();
   const inputsResult = readTrackerInputs();
-  if (inputsResult.ok) {
+  if (shouldUpdateInventory && inputsResult.ok) {
     const amountsResult = validateAmounts(calcAmounts(inputsResult.value.ratio, inputsResult.value.totalG));
     if (amountsResult.ok) {
-      const inv = buildInventoryAfterFeed(inputsResult.value.totalG, getFlour(flourEl), now);
+      const inv = buildInventoryAfterFeed(inputsResult.value.totalG, getFlour(flourEl), at);
       invGramsEl.value = String(inv.grams);
       invFlourEl.value = inv.flour;
-      invTimeEl.value = toLocalInput(now);
+      invTimeEl.value = toLocalInput(at);
       saveInventory();
     }
   }
   render();
+}
+
+$('btn-start').addEventListener('click', () => {
+  recordFeeding(new Date());
+});
+
+$('btn-save-start').addEventListener('click', () => {
+  const startResult = validateStart(startEl.value);
+  if (!startResult.ok) return showError(startResult.error);
+  recordFeeding(startResult.value);
 });
 $('btn-reset').addEventListener('click', () => {
   // The reset keeps the feeding log. It records past feedings, not the running refreshment.

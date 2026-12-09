@@ -808,6 +808,12 @@ describe('feeding log', () => {
     expect(log).toEqual([]);
   });
 
+  it('keeps entries sorted chronologically when adding a past feeding', () => {
+    const log = addFeedingEntry([], entry(3));
+    const next = addFeedingEntry(log, entry(1));
+    expect(next.map((e) => e.at)).toEqual([entry(1).at, entry(3).at]);
+  });
+
   it('drops the oldest entry after 20 entries', () => {
     let log: FeedingEntry[] = [];
     for (let i = 0; i < MAX_FEEDING_LOG + 1; i++) log = addFeedingEntry(log, entry(i));
