@@ -337,4 +337,23 @@ describe('buildLastFeedingChartData', () => {
     expect(result.data.leadHours).toBe(0);
     expect(renderChartSvg(result.data)).toContain('chart-now');
   });
+
+  it('clamps elapsedHours to maxHours so the now marker stays visible at the right edge', () => {
+    const startMs = Date.UTC(2026, 11, 1, 10, 0, 0);
+    const nowMs = startMs + 72 * 3_600_000;
+    const result = buildLastFeedingChartData(
+      {
+        at: new Date(startMs).toISOString(),
+        ratio: { flour: 1, water: 1, starter: 1 },
+        tempC: 24,
+        flour: 'rye-whole',
+      },
+      nowMs,
+    );
+    expect(result.data.elapsedHours).toBe(result.data.maxHours);
+    const svg = renderChartSvg(result.data);
+    const nowMatch = svg.match(/<line x1="([^"]+)" y1="16" x2="([^"]+)" y2="234" class="chart-now"/);
+    expect(nowMatch).not.toBeNull();
+    expect(Number(nowMatch![1])).toBeCloseTo(560 - 14, 1);
+  });
 });

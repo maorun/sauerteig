@@ -100,11 +100,13 @@ export function buildChartData(
   };
 }
 
-/** Builds chart data for a logged feeding entry at the given current timestamp. */
+/** Builds chart data for a logged feeding entry at the given current timestamp, clamping now to the right edge. */
 export function buildLastFeedingChartData(entry: FeedingEntry, nowMs: number): { data: ChartData; startMs: number } {
   const startMs = new Date(entry.at).getTime();
-  const elapsedHours = (nowMs - startMs) / 3_600_000;
   const timing = calcTiming(entry.ratio, entry.tempC, entry.flour);
+  const maxHours = Math.max(0.1, timing.rescueEndHours);
+  const rawElapsed = (nowMs - startMs) / 3_600_000;
+  const elapsedHours = rawElapsed > maxHours ? maxHours : rawElapsed;
   return {
     data: buildChartData(timing, entry.tempC, entry.tempC, 0, elapsedHours),
     startMs,
