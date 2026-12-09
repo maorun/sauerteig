@@ -656,6 +656,12 @@ export function addFeedingEntry(log: readonly FeedingEntry[], entry: FeedingEntr
     .slice(-MAX_FEEDING_LOG);
 }
 
+/** Returns a copy of the feeding log without the entry at index. Ignores out-of-range indices. */
+export function removeFeedingEntry(log: readonly FeedingEntry[], index: number): FeedingEntry[] {
+  if (!Number.isInteger(index) || index < 0 || index >= log.length) return [...log];
+  return log.filter((_, i) => i !== index);
+}
+
 /** Parses the stored log. Returns null for missing or corrupt data, so the caller starts with an empty log. */
 export function parseFeedingLog(raw: string | null): FeedingEntry[] | null {
   if (raw === null) return null;

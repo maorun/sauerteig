@@ -92,8 +92,11 @@ table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nu
 th, td { text-align: left; padding: 0.5rem 0.4rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th { color: var(--muted); font-size: 0.85rem; }
 td button { flex: none; min-width: 2.75rem; padding: 0.4rem 0.75rem; }
-.log-list { margin: 0; padding-left: 1.5rem; }
-.log-list li { padding: 0.35rem 0; }
+.log-list { margin: 0; padding-left: 1.5rem; display: grid; gap: 0.4rem; }
+.log-list li { padding: 0.25rem 0; }
+.log-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+.log-text { min-width: 0; overflow-wrap: anywhere; }
+.log-delete { flex: none; min-width: 2.75rem; padding: 0.4rem 0.75rem; }
 .chart-svg { width: 100%; height: auto; display: block; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
 .chart-hover { pointer-events: none; }
 .chart-hover-line { stroke: var(--text); stroke-width: 1.5; }
