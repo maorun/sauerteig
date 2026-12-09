@@ -38,7 +38,15 @@ import {
   type TargetOption,
 } from './calc';
 import { createNotifier, type NotifyOptions, type WorkerMessage } from './notify';
-import { buildChartData, clientXToSvgX, renderChartHover, renderChartSvg, svgXToHours, type ChartData } from './chart';
+import {
+  buildChartData,
+  buildLastFeedingChartData,
+  clientXToSvgX,
+  renderChartHover,
+  renderChartSvg,
+  svgXToHours,
+  type ChartData,
+} from './chart';
 import {
   addCustomPreset,
   getAllPresets,
@@ -50,6 +58,7 @@ import {
 } from './presets';
 import { nextTab, TAB_NAMES, type TabName } from './tabs';
 import {
+  clampRatioSliderValue,
   type Validated,
   validateAmounts,
   validateFedTime,
@@ -120,6 +129,23 @@ const getFlour = (el: HTMLSelectElement): FlourType => (isFlourType(el.value) ? 
 const ratioFlourEl = $<HTMLInputElement>('ratio-flour');
 const ratioWaterEl = $<HTMLInputElement>('ratio-water');
 const ratioStarterEl = $<HTMLInputElement>('ratio-starter');
+const ratioFlourSliderEl = $<HTMLInputElement>('ratio-flour-slider');
+const ratioWaterSliderEl = $<HTMLInputElement>('ratio-water-slider');
+const ratioStarterSliderEl = $<HTMLInputElement>('ratio-starter-slider');
+const ratioPairs: readonly [HTMLInputElement, HTMLInputElement][] = [
+  [ratioFlourEl, ratioFlourSliderEl],
+  [ratioWaterEl, ratioWaterSliderEl],
+  [ratioStarterEl, ratioStarterSliderEl],
+];
+
+function syncSliderFromInput(inputEl: HTMLInputElement, sliderEl: HTMLInputElement): void {
+  const clamped = clampRatioSliderValue(inputEl.value);
+  if (clamped !== null) sliderEl.value = String(clamped);
+}
+
+function syncAllRatioSliders(): void {
+  for (const [inputEl, sliderEl] of ratioPairs) syncSliderFromInput(inputEl, sliderEl);
+}
 const tempEl = $<HTMLInputElement>('temp');
 const targetTempEl = $<HTMLInputElement>('target-temp');
 const leadHoursEl = $<HTMLInputElement>('lead-hours');
@@ -164,6 +190,7 @@ function applyTrackerInputs(inputs: TrackerInputs): void {
   ratioFlourEl.value = String(inputs.ratio.flour);
   ratioWaterEl.value = String(inputs.ratio.water);
   ratioStarterEl.value = String(inputs.ratio.starter);
+  syncAllRatioSliders();
   tempEl.value = String(inputs.tempC);
   targetTempEl.value = String(inputs.targetTempC);
   leadHoursEl.value = String(inputs.leadHours);
@@ -184,6 +211,7 @@ function focusTrackerResults(): void {
 // An invalid or missing stored set keeps the defaults from the HTML.
 const savedTracker = parseTrackerInputs(store.get(TRACKER_KEY));
 if (savedTracker) applyTrackerInputs(savedTracker);
+else syncAllRatioSliders();
 
 // --- Starter inventory ---
 const invGramsEl = $<HTMLInputElement>('inv-grams');
@@ -236,83 +264,106 @@ function saveInventory(): void {
 
 let tick: number | undefined;
 
-// Chart hover: the chart is redrawn each minute, so the hover position lives outside the SVG.
-let currentChart: { data: ChartData; startMs: number } | null = null;
-let hoverHours: number | null = null;
-const chartEl = document.getElementById('verlauf-chart');
+// Chart hover: each chart is redrawn each minute, so its hover position lives outside the SVG.
 const fmtChartClock = (ms: number): string => fmtTime.format(new Date(ms));
 
-function paintChart(): void {
-  if (!currentChart) return;
-  const hover =
-    hoverHours === null ? '' : renderChartHover(currentChart.data, hoverHours, currentChart.startMs, fmtChartClock);
-  $('verlauf-chart').innerHTML = renderChartSvg(currentChart.data) + hover;
+interface ChartSlot {
+  setData: (data: ChartData, startMs: number) => void;
+  clear: () => void;
 }
 
-// Pointer events can fire faster than frames. Redraw at most once per frame, with the latest position.
-let hoverFrame: number | undefined;
+function createChartSlot(svgId: string): ChartSlot {
+  const chartEl = document.getElementById(svgId);
+  let state: { data: ChartData; startMs: number } | null = null;
+  let hoverHours: number | null = null;
+  // Pointer events can fire faster than frames. Redraw at most once per frame, with the latest position.
+  let hoverFrame: number | undefined;
+  // Only one touch or pen pointer scrubs at a time. Events of other fingers must not end its scrub.
+  let scrubPointerId: number | null = null;
 
-function hoverAt(e: PointerEvent): void {
-  if (!currentChart || !chartEl) return;
-  const rect = chartEl.getBoundingClientRect();
-  hoverHours = svgXToHours(clientXToSvgX(e.clientX, rect.left, rect.width), currentChart.data.maxHours);
-  if (hoverFrame !== undefined) return;
-  hoverFrame = window.requestAnimationFrame(() => {
-    hoverFrame = undefined;
-    paintChart();
-  });
-}
+  const paint = (): void => {
+    if (!state || !chartEl) return;
+    const hover = hoverHours === null ? '' : renderChartHover(state.data, hoverHours, state.startMs, fmtChartClock);
+    chartEl.innerHTML = renderChartSvg(state.data) + hover;
+  };
 
-function hoverEnd(): void {
-  if (hoverFrame !== undefined) {
-    window.cancelAnimationFrame(hoverFrame);
-    hoverFrame = undefined;
-  }
-  if (hoverHours === null) return;
-  hoverHours = null;
-  paintChart();
-}
+  const hoverAt = (e: PointerEvent): void => {
+    if (!state || !chartEl) return;
+    const rect = chartEl.getBoundingClientRect();
+    hoverHours = svgXToHours(clientXToSvgX(e.clientX, rect.left, rect.width), state.data.maxHours);
+    if (hoverFrame !== undefined) return;
+    hoverFrame = window.requestAnimationFrame(() => {
+      hoverFrame = undefined;
+      paint();
+    });
+  };
 
-// Only one touch or pen pointer scrubs at a time. Events of other fingers must not end its scrub.
-let scrubPointerId: number | null = null;
-
-function scrubEnd(): void {
-  scrubPointerId = null;
-  hoverEnd();
-}
-
-if (chartEl) {
-  chartEl.addEventListener('pointerdown', (e) => {
-    // The last finger wins: a second touch takes over the scrub.
-    if (e.pointerType !== 'mouse') scrubPointerId = e.pointerId;
-    // Capture on the SVG itself. The implicit touch capture targets a child that paintChart replaces.
-    try {
-      chartEl.setPointerCapture(e.pointerId);
-    } catch {
-      // The pointer can end before the handler runs. The scrub still works without capture.
+  const hoverEnd = (): void => {
+    if (hoverFrame !== undefined) {
+      window.cancelAnimationFrame(hoverFrame);
+      hoverFrame = undefined;
     }
-    hoverAt(e);
-  });
-  chartEl.addEventListener('pointermove', (e) => {
-    // A mouse hovers without a button. Touch and pen scrub only while in contact.
-    if (e.pointerType === 'mouse' || e.pointerId === scrubPointerId) hoverAt(e);
-  });
-  chartEl.addEventListener('pointerup', (e) => {
-    if (e.pointerType !== 'mouse' && e.pointerId === scrubPointerId) scrubEnd();
-  });
-  chartEl.addEventListener('pointercancel', (e) => {
-    // A mouse event must not reset the pointer id of a touch scrub on a hybrid device.
-    if (e.pointerType === 'mouse') hoverEnd();
-    else if (e.pointerId === scrubPointerId) scrubEnd();
-  });
-  // The browser can drop the capture without a pointerup, for example when the element changes.
-  chartEl.addEventListener('lostpointercapture', (e) => {
-    if (e.pointerType !== 'mouse' && e.pointerId === scrubPointerId) scrubEnd();
-  });
-  chartEl.addEventListener('pointerleave', (e) => {
-    if (e.pointerType === 'mouse' && e.buttons === 0) hoverEnd();
-  });
+    if (hoverHours === null) return;
+    hoverHours = null;
+    paint();
+  };
+
+  const scrubEnd = (): void => {
+    scrubPointerId = null;
+    hoverEnd();
+  };
+
+  if (chartEl) {
+    chartEl.addEventListener('pointerdown', (e) => {
+      // The last finger wins: a second touch takes over the scrub.
+      if (e.pointerType !== 'mouse') scrubPointerId = e.pointerId;
+      // Capture on the SVG itself. The implicit touch capture targets a child that paint replaces.
+      try {
+        chartEl.setPointerCapture(e.pointerId);
+      } catch {
+        // The pointer can end before the handler runs. The scrub still works without capture.
+      }
+      hoverAt(e);
+    });
+    chartEl.addEventListener('pointermove', (e) => {
+      // A mouse hovers without a button. Touch and pen scrub only while in contact.
+      if (e.pointerType === 'mouse' || e.pointerId === scrubPointerId) hoverAt(e);
+    });
+    chartEl.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'mouse' && e.pointerId === scrubPointerId) scrubEnd();
+    });
+    chartEl.addEventListener('pointercancel', (e) => {
+      // A mouse event must not reset the pointer id of a touch scrub on a hybrid device.
+      if (e.pointerType === 'mouse') hoverEnd();
+      else if (e.pointerId === scrubPointerId) scrubEnd();
+    });
+    // The browser can drop the capture without a pointerup, for example when the element changes.
+    chartEl.addEventListener('lostpointercapture', (e) => {
+      if (e.pointerType !== 'mouse' && e.pointerId === scrubPointerId) scrubEnd();
+    });
+    chartEl.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse' && e.buttons === 0) hoverEnd();
+    });
+  }
+
+  return {
+    setData(data: ChartData, startMs: number): void {
+      // A changed time range makes the old hover position meaningless, so drop it.
+      if (state && state.data.maxHours !== data.maxHours) hoverHours = null;
+      state = { data, startMs };
+      paint();
+    },
+    clear(): void {
+      state = null;
+      scrubPointerId = null;
+      hoverEnd();
+      if (chartEl) chartEl.innerHTML = '';
+    },
+  };
 }
+
+const currentChartSlot = createChartSlot('verlauf-chart');
+const lastChartSlot = createChartSlot('verlauf-chart-last');
 
 // --- Notifications ---
 // The service worker shows the notifications, so they appear while the app is in the background.
@@ -404,9 +455,7 @@ function showError(msg: string | null): void {
   $('countdown').textContent = '–';
   $('deadline').textContent = '–';
   delete $('deadline').dataset.level;
-  currentChart = null;
-  hoverEnd();
-  $('verlauf-chart').innerHTML = '';
+  currentChartSlot.clear();
 }
 
 function readTrackerInputs(): Validated<TrackerInputs> {
@@ -478,10 +527,7 @@ function render(): void {
     if (chartMinute !== lastChartMinute) {
       lastChartMinute = chartMinute;
       const data = buildChartData(timing, temp, targetTemp, leadHours, elapsed);
-      // A changed time range makes the old hover position meaningless, so drop it.
-      if (currentChart && currentChart.data.maxHours !== data.maxHours) hoverHours = null;
-      currentChart = { data, startMs: start.getTime() };
-      paintChart();
+      currentChartSlot.setData(data, start.getTime());
     }
     const phase = getPhase(elapsed, timing);
     // Write only on change, so the live region does not announce the same phase each second.
@@ -534,6 +580,14 @@ function setFlour(flour: FlourType, rerender = true): void {
 
 // The start field renders on "change" only, so a half-typed date causes no error flash.
 document.getElementById('form')?.addEventListener('input', (e) => {
+  const sliderPair = ratioPairs.find(([, sliderEl]) => sliderEl === e.target);
+  if (sliderPair) {
+    sliderPair[0].value = sliderPair[1].value;
+    render();
+    return;
+  }
+  const inputPair = ratioPairs.find(([inputEl]) => inputEl === e.target);
+  if (inputPair) syncSliderFromInput(inputPair[0], inputPair[1]);
   if (e.target === flourEl) setFlour(getFlour(flourEl));
   else if (e.target !== startEl) render();
 });
@@ -549,6 +603,35 @@ let feedingLog: FeedingEntry[] = parseFeedingLog(store.get(LOG_KEY)) ?? [];
 const logListEl = $('log-list');
 const logEmptyEl = $('log-empty');
 
+const chartLastMetaEl = $('chart-last-meta');
+const chartLastEmptyEl = $('chart-last-empty');
+const chartLastWrapEl = $('chart-last-wrap');
+
+function formatFeedingSummary(entry: FeedingEntry): string {
+  return (
+    `${fmtDateTime.format(new Date(entry.at))} – ${entry.ratio.flour} : ${entry.ratio.water} : ${entry.ratio.starter}, ` +
+    `${fmtNum(entry.tempC)} °C, ${FLOUR_LABELS[entry.flour]}`
+  );
+}
+
+function renderLastChart(): void {
+  const lastEntry = feedingLog[feedingLog.length - 1];
+  if (!lastEntry) {
+    chartLastMetaEl.hidden = true;
+    chartLastMetaEl.textContent = '';
+    chartLastEmptyEl.hidden = false;
+    chartLastWrapEl.hidden = true;
+    lastChartSlot.clear();
+    return;
+  }
+  chartLastMetaEl.hidden = false;
+  chartLastMetaEl.textContent = formatFeedingSummary(lastEntry);
+  chartLastEmptyEl.hidden = true;
+  chartLastWrapEl.hidden = false;
+  const { data, startMs } = buildLastFeedingChartData(lastEntry, Date.now());
+  lastChartSlot.setData(data, startMs);
+}
+
 function renderLog(): void {
   logListEl.replaceChildren();
   logEmptyEl.hidden = feedingLog.length > 0;
@@ -558,12 +641,10 @@ function renderLog(): void {
     const e = feedingLog[i];
     const gap = gaps[i];
     const li = document.createElement('li');
-    li.textContent =
-      `${fmtDateTime.format(new Date(e.at))} – ${e.ratio.flour} : ${e.ratio.water} : ${e.ratio.starter}, ` +
-      `${fmtNum(e.tempC)} °C, ${FLOUR_LABELS[e.flour]}` +
-      (gap === null ? '' : ` – ${fmtDuration(gap)} nach der vorigen Fütterung`);
+    li.textContent = formatFeedingSummary(e) + (gap === null ? '' : ` – ${fmtDuration(gap)} nach der vorigen Fütterung`);
     logListEl.append(li);
   }
+  renderLastChart();
 }
 
 function logFeeding(at: Date): void {
@@ -703,6 +784,7 @@ tBodyEl.addEventListener('click', (e) => {
   ratioFlourEl.value = '1';
   ratioWaterEl.value = '1';
   ratioStarterEl.value = String(Number(o.starterShare.toPrecision(6)));
+  syncAllRatioSliders();
   tempEl.value = String(o.tempC);
   targetTempEl.value = String(o.tempC);
   leadHoursEl.value = '0';
@@ -880,6 +962,7 @@ renderPresets();
 render();
 renderFridge();
 renderLog();
+window.setInterval(renderLastChart, 60_000);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   // Reload when a new worker takes over, so the page runs the new release.

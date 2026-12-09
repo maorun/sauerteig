@@ -20,6 +20,21 @@ const fail = (error: string): Validated<never> => ({ ok: false, error });
 
 export const AMOUNT_TOO_SMALL = 'Menge zu klein für dieses Verhältnis. Menge erhöhen.';
 
+export const RATIO_SLIDER_MIN = 0.5;
+export const RATIO_SLIDER_MAX = 4;
+export const RATIO_SLIDER_STEP = 0.1;
+
+/** Clamps a ratio text input to the slider range [0.5, 4], returning null for non-numeric input. */
+export function clampRatioSliderValue(raw: string): number | null {
+  const trimmed = raw.trim().replace(',', '.');
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) return null;
+  const clamped = Math.min(RATIO_SLIDER_MAX, Math.max(RATIO_SLIDER_MIN, n));
+  const stepFactor = Math.round(1 / RATIO_SLIDER_STEP);
+  return Math.round(clamped * stepFactor) / stepFactor;
+}
+
 export function validateRatio(flour: string, water: string, starter: string): Validated<Ratio> {
   const ratio = parseRatioParts(flour, water, starter);
   return ratio ? ok(ratio) : fail(`Mehl, Wasser und ASG müssen Zahlen zwischen 0 und ${MAX_RATIO_PART} sein.`);
