@@ -336,6 +336,17 @@ describe('chart pointer wiring', () => {
     expect(errFn).toContain('window.clearInterval(tick)');
     expect(errFn.indexOf('if (msg === null) return;')).toBeGreaterThanOrEqual(0);
     expect(errFn.indexOf('if (msg === null) return;')).toBeLessThan(errFn.indexOf('window.clearInterval(tick)'));
+
+    const logClick = bodyAfter(main, "logListEl.addEventListener('click'");
+    expect(logClick).toContain('removeFeedingEntry(feedingLog, idx)');
+    expect(logClick).toContain('store.set(serializeFeedingLog(feedingLog), LOG_KEY)');
+    expect(logClick).toContain('renderLog()');
+    expect(logClick.indexOf('removeFeedingEntry(feedingLog, idx)')).toBeLessThan(
+      logClick.indexOf('store.set(serializeFeedingLog(feedingLog), LOG_KEY)'),
+    );
+    expect(logClick.indexOf('store.set(serializeFeedingLog(feedingLog), LOG_KEY)')).toBeLessThan(
+      logClick.indexOf('renderLog()'),
+    );
   });
 });
 

@@ -31,6 +31,7 @@ import {
   type FlourType,
   type FeedingEntry,
   addFeedingEntry,
+  removeFeedingEntry,
   feedingIntervals,
   parseFeedingLog,
   serializeFeedingLog,
@@ -642,11 +643,32 @@ function renderLog(): void {
     const e = feedingLog[i];
     const gap = gaps[i];
     const li = document.createElement('li');
-    li.textContent = formatFeedingSummary(e) + (gap === null ? '' : ` – ${fmtDuration(gap)} nach der vorigen Fütterung`);
+    const row = document.createElement('div');
+    row.className = 'log-row';
+    const text = document.createElement('span');
+    text.className = 'log-text';
+    text.textContent = formatFeedingSummary(e) + (gap === null ? '' : ` – ${fmtDuration(gap)} nach der vorigen Fütterung`);
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'secondary log-delete';
+    delBtn.dataset.logIndex = String(i);
+    delBtn.textContent = '×';
+    delBtn.setAttribute('aria-label', `Fütterung vom ${fmtDateTime.format(new Date(e.at))} löschen`);
+    row.append(text, delBtn);
+    li.append(row);
     logListEl.append(li);
   }
   renderLastChart();
 }
+
+logListEl.addEventListener('click', (e) => {
+  const delBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-log-index]');
+  if (!delBtn || delBtn.dataset.logIndex === undefined) return;
+  const idx = Number(delBtn.dataset.logIndex);
+  feedingLog = removeFeedingEntry(feedingLog, idx);
+  store.set(serializeFeedingLog(feedingLog), LOG_KEY);
+  renderLog();
+});
 
 function logFeeding(at: Date): void {
   // Only valid inputs make an entry, so the log never holds a value the tracker rejects.

@@ -46,6 +46,7 @@ import {
   parseRatioParts,
   splitHours,
   addFeedingEntry,
+  removeFeedingEntry,
   feedingIntervals,
   parseFeedingLog,
   serializeFeedingLog,
@@ -812,6 +813,16 @@ describe('feeding log', () => {
     const log = addFeedingEntry([], entry(3));
     const next = addFeedingEntry(log, entry(1));
     expect(next.map((e) => e.at)).toEqual([entry(1).at, entry(3).at]);
+  });
+
+  it('removes an entry by index without mutating the input and ignores out-of-range indices', () => {
+    const log = [entry(0), entry(1), entry(2)];
+    const removed = removeFeedingEntry(log, 1);
+    expect(removed.map((e) => e.at)).toEqual([entry(0).at, entry(2).at]);
+    expect(log).toHaveLength(3);
+    expect(removeFeedingEntry(log, -1)).toEqual(log);
+    expect(removeFeedingEntry(log, 3)).toEqual(log);
+    expect(removeFeedingEntry(log, 1.5)).toEqual(log);
   });
 
   it('drops the oldest entry after 20 entries', () => {
