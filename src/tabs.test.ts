@@ -69,7 +69,7 @@ describe('index.html structure', () => {
     expect(tracker.indexOf('id="verlauf-chart-last"')).toBeLessThan(tracker.indexOf('id="h-log"'));
     for (const part of ['flour', 'water', 'starter']) {
       expect(tracker).toMatch(
-        new RegExp(`id="ratio-${part}-slider"[^>]*type="range"[^>]*min="0\\.5"[^>]*max="4"[^>]*step="0\\.1"`),
+        new RegExp(`id="ratio-${part}-slider"[^>]*type="range"[^>]*min="0\\.5"[^>]*max="10"[^>]*step="0\\.1"`),
       );
     }
   });

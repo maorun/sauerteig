@@ -21,10 +21,10 @@ const fail = (error: string): Validated<never> => ({ ok: false, error });
 export const AMOUNT_TOO_SMALL = 'Menge zu klein für dieses Verhältnis. Menge erhöhen.';
 
 export const RATIO_SLIDER_MIN = 0.5;
-export const RATIO_SLIDER_MAX = 4;
+export const RATIO_SLIDER_MAX = 10;
 export const RATIO_SLIDER_STEP = 0.1;
 
-/** Clamps a ratio text input to the slider range [0.5, 4], returning null for non-numeric input. */
+/** Clamps a ratio text input to the slider range [0.5, 10], returning null for non-numeric input. */
 export function clampRatioSliderValue(raw: string): number | null {
   const trimmed = raw.trim().replace(',', '.');
   if (trimmed === '') return null;
