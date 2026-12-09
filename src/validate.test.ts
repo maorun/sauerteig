@@ -175,3 +175,11 @@ describe('clampRatioSliderValue', () => {
     expect(clampRatioSliderValue('abc')).toBeNull();
   });
 });
+
+describe('validateStart', () => {
+  it('accepts valid local timestamps and rejects expanded years', () => {
+    expect(validateStart('2026-12-09T18:00').ok).toBe(true);
+    expect(err(validateStart('+012345-12-09T18:00'))).toBe('Startzeit ungültig.');
+    expect(err(validateStart('-000001-12-09T18:00'))).toBe('Startzeit ungültig.');
+  });
+});

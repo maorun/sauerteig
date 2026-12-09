@@ -66,7 +66,9 @@ export function validateTotal(value: string): Validated<number> {
 
 export function validateStart(value: string): Validated<Date> {
   const start = new Date(value);
-  return Number.isNaN(start.getTime()) ? fail('Startzeit ungültig.') : ok(start);
+  if (Number.isNaN(start.getTime())) return fail('Startzeit ungültig.');
+  const year = start.getUTCFullYear();
+  return year < 0 || year > 9999 ? fail('Startzeit ungültig.') : ok(start);
 }
 
 /** Checks a non-empty stock input. The caller handles the empty field. */
