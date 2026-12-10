@@ -1,4 +1,4 @@
-import { COOLING_TAU_H, MAX_TEMP_C, MIN_TEMP_C, calcTiming, type FeedingEntry, type Timing } from './calc';
+import { COOLING_TAU_H, MAX_TEMP_C, MIN_TEMP_C, calcTiming, splitHours, type FeedingEntry, type Timing } from './calc';
 
 export interface ChartPoint {
   hours: number;
@@ -117,6 +117,11 @@ export function buildLastFeedingChartData(entry: FeedingEntry, nowMs: number): {
 
 function fmtAxisHours(hours: number): string {
   return hours >= 10 ? `${Math.round(hours)}h` : `${hours.toFixed(1).replace('.', ',')}h`;
+}
+
+function fmtChartDuration(hours: number): string {
+  const { hours: h, minutes: m } = splitHours(hours);
+  return `${h} h ${String(m).padStart(2, '0')} min`;
 }
 
 // Chart geometry in SVG user units. The viewBox width must match CHART_WIDTH.
@@ -245,9 +250,9 @@ export function renderChartSvg(data: ChartData): string {
 
   const nowValid = data.elapsedHours !== null && data.elapsedHours >= 0 && data.elapsedHours <= data.maxHours;
   const xNow = nowValid ? x(data.elapsedHours!) : 0;
-  const xPeakLabel = Math.min(w - padR - 42, Math.max(padL + 42, xPeak));
-  const xEndLabel = Math.min(w - padR - 42, Math.max(padL + 42, xEnd));
-  const showFristLabel = xEndLabel < w - padR - 48 && xEndLabel > padL + 36;
+  const xPeakLabel = Math.min(w - padR - 58, Math.max(padL + 58, xPeak));
+  const xEndLabel = Math.min(w - padR - 58, Math.max(padL + 58, xEnd));
+  const showFristLabel = xEndLabel < w - padR - 64 && xEndLabel > padL + 56;
 
   return [
     `<rect x="${xRefresh.toFixed(1)}" y="${actTop}" width="${Math.max(0, xEnd - xRefresh).toFixed(1)}" height="${actH}" class="chart-band-warn"/>`,
@@ -268,10 +273,10 @@ export function renderChartSvg(data: ChartData): string {
     `<text x="${padL - 6}" y="${actBot}" text-anchor="end" class="chart-label">0%</text>`,
     `<text x="${padL - 6}" y="${tempTop + 10}" text-anchor="end" class="chart-label">${data.maxTempC}°</text>`,
     `<text x="${padL - 6}" y="${tempBot}" text-anchor="end" class="chart-label">${data.minTempC}°</text>`,
-    `<text x="${xPeakLabel.toFixed(1)}" y="${actTop - 4}" text-anchor="middle" class="chart-label">Peak (${fmtAxisHours(data.peakHours)})</text>`,
+    `<text x="${xPeakLabel.toFixed(1)}" y="${actTop - 4}" text-anchor="middle" class="chart-label">Peak (${fmtChartDuration(data.peakHours)})</text>`,
     `<text x="${padL}" y="${tempBot + 16}" text-anchor="start" class="chart-label">0h</text>`,
     showFristLabel
-      ? `<text x="${xEndLabel.toFixed(1)}" y="${tempBot + 16}" text-anchor="middle" class="chart-label">Frist (${fmtAxisHours(data.windowEndHours)})</text>`
+      ? `<text x="${xEndLabel.toFixed(1)}" y="${tempBot + 16}" text-anchor="middle" class="chart-label">Frist (${fmtChartDuration(data.windowEndHours)})</text>`
       : '',
     `<text x="${w - padR}" y="${tempBot + 16}" text-anchor="end" class="chart-label">${fmtAxisHours(data.maxHours)}</text>`,
   ].join('');
