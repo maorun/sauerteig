@@ -97,6 +97,12 @@ describe('buildChartData and renderChartSvg', () => {
     expect(overLead).not.toContain('y1="156"');
     expect(noneNow).not.toContain('class="chart-now"');
   });
+
+  it('formats Peak in hours and minutes matching the schedule for 10:10:1', () => {
+    const timing = calcTiming({ flour: 10, water: 10, starter: 1 }, 24, 'wheat-white');
+    const svg = renderChartSvg(buildChartData(timing, 24, 24, 0, 0));
+    expect(svg).toContain('Peak (11 h 34 min)');
+  });
 });
 
 describe('chart hover mapping', () => {
