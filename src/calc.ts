@@ -58,15 +58,15 @@ export interface Phase {
 /** Doubling time of a 1:1:1 refreshment at the reference temperature. */
 const REF_DOUBLING_H = 3.5;
 const REF_TEMP_C = 24;
-/** Temperature change that halves or doubles the speed in the ambient range (>= 12 °C). */
+/** Temperature change that halves or doubles the speed in the ambient range (>= COLD_TEMP_THRESHOLD_C). */
 const TEMP_STEP_C = 7;
 /**
  * Threshold below which cold-induced dormancy (Kältestarre) slows microbial activity
  * non-linearly. Below this temperature, metabolic activity drops much faster.
  */
-export const COLD_TEMP_THRESHOLD_C = 12;
+export const COLD_TEMP_THRESHOLD_C = 9;
 /** Temperature drop that halves the speed below COLD_TEMP_THRESHOLD_C. */
-export const COLD_TEMP_STEP_C = 2.1;
+export const COLD_TEMP_STEP_C = 1.1;
 export const MIN_TEMP_C = 4;
 export const MAX_TEMP_C = 38;
 /** Exponential cooling/warming time constant in hours (Newton's law of cooling for a small jar). */
@@ -87,9 +87,9 @@ const RESCUE_DOUBLINGS = 1;
  * Below 1 = faster: more ash and enzymes feed the culture.
  */
 export const FLOUR_SPEED: Readonly<Record<FlourType, number>> = {
-  'rye-whole': 0.75,
-  rye: 0.82,
-  'wheat-whole': 0.85,
+  'rye-whole': 0.65,
+  rye: 0.75,
+  'wheat-whole': 0.78,
   spelt: 0.9,
   'wheat-white': 1,
 };
@@ -239,9 +239,9 @@ export function calcTiming(
   const dilution = Math.log2(1 / fraction); // doublings needed to refill
   const refDilution = Math.log2(3);
   const starterFactor = (dilution + 1) / (refDilution + 1);
-  // Hydration (water / flour): wetter dough ferments a little faster.
+  // Hydration (water / flour): wetter dough ferments faster; stiff dough (50 %) takes ~1.5x longer.
   const hydration = ratio.water / ratio.flour;
-  const hydrationFactor = Math.min(1.25, Math.max(0.8, 1 - 0.15 * Math.log2(hydration)));
+  const hydrationFactor = Math.min(1.75, Math.max(0.75, 1 - 0.5 * Math.log2(hydration)));
   const scale = starterFactor * hydrationFactor * flourSpeedFactor(flour);
 
   if (startTempC === targetTempC) {
