@@ -125,7 +125,7 @@ describe('doublingTimeHours', () => {
     expect(doublingTimeHours(31)).toBeCloseTo(1.75, 5);
     expect(doublingTimeHours(17)).toBeCloseTo(7, 5);
   });
-  it('slows down much faster below the cold threshold (12 °C)', () => {
+  it('slows down much faster below the cold threshold (9 °C)', () => {
     expect(doublingTimeHours(COLD_TEMP_THRESHOLD_C)).toBeCloseTo(3.5 * Math.pow(2, (24 - COLD_TEMP_THRESHOLD_C) / 7), 5);
     const atCold = doublingTimeHours(COLD_TEMP_THRESHOLD_C);
     expect(doublingTimeHours(COLD_TEMP_THRESHOLD_C - COLD_TEMP_STEP_C)).toBeCloseTo(atCold * 2, 5);
@@ -167,7 +167,7 @@ describe('calcTiming', () => {
   });
 
   it('is much slower at low temperature', () => {
-    const cold = calcTiming(r111, 12).peakHours;
+    const cold = calcTiming(r111, 9).peakHours;
     expect(cold).toBeGreaterThan(calcTiming(r111, 24).peakHours * 2);
   });
 
@@ -230,22 +230,23 @@ describe('calcTiming', () => {
     expect(calcTiming({ flour: 2, water: 1, starter: 1 }, 24).peakHours).toBeGreaterThan(base);
   });
 
-  it('bounds the hydration effect to the factors 0.8 and 1.25', () => {
+  it('bounds the hydration effect to the factors 0.75 and 1.75 and slows 50 % hydration to 1.5x', () => {
     // Same starter fraction (1/3) keeps starterFactor at 1, so only hydration differs.
     const base = calcTiming(r111, 24).peakHours;
     expect(calcTiming({ flour: 1, water: 1000, starter: 500.5 }, 24).peakHours / base).toBeCloseTo(
-      starterScaled({ flour: 1, water: 1000, starter: 500.5 }) * 0.8,
+      starterScaled({ flour: 1, water: 1000, starter: 500.5 }) * 0.75,
       5,
     );
     expect(calcTiming({ flour: 1000, water: 1, starter: 500.5 }, 24).peakHours / base).toBeCloseTo(
-      starterScaled({ flour: 1000, water: 1, starter: 500.5 }) * 1.25,
+      starterScaled({ flour: 1000, water: 1, starter: 500.5 }) * 1.75,
       5,
     );
+    expect(calcTiming({ flour: 2, water: 1, starter: 1.5 }, 24).peakHours / base).toBeCloseTo(1.5, 5);
   });
 
   it('gives exact values at the temperature limits', () => {
-    const baseAt12 = 3.5 * 2 ** ((24 - 12) / 7);
-    const doublingAt4 = baseAt12 * 2 ** ((12 - 4) / 2.1);
+    const baseAtThreshold = 3.5 * 2 ** ((24 - COLD_TEMP_THRESHOLD_C) / 7);
+    const doublingAt4 = baseAtThreshold * 2 ** ((COLD_TEMP_THRESHOLD_C - 4) / COLD_TEMP_STEP_C);
     expect(calcTiming(r111, 4).peakHours).toBeCloseTo(doublingAt4 * Math.log2(3), 5);
     expect(calcTiming(r111, 38).peakHours).toBeCloseTo(3.5 * 2 ** (-14 / 7) * Math.log2(3), 5);
   });
@@ -403,9 +404,9 @@ describe('flour types', () => {
 
   it('defines the speed factor of each flour type', () => {
     expect(FLOUR_SPEED).toEqual({
-      'rye-whole': 0.75,
-      rye: 0.82,
-      'wheat-whole': 0.85,
+      'rye-whole': 0.65,
+      rye: 0.75,
+      'wheat-whole': 0.78,
       spelt: 0.9,
       'wheat-white': 1,
     });
@@ -461,7 +462,7 @@ describe('flour types', () => {
     });
 
     it('needs more starter with slower flour for the same target', () => {
-      const share = (f: FlourType) => calcTargetOptions(at(10), start, 1000, [24], f)[0].starterShare;
+      const share = (f: FlourType) => calcTargetOptions(at(8), start, 1000, [24], f)[0].starterShare;
       expect(share('rye-whole')).toBeLessThan(share('wheat-white'));
     });
 
