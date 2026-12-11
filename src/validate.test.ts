@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clampRatioSliderValue,
+  clampTempSliderValue,
   type Validated,
   validateAmounts,
   validateFedTime,
@@ -173,6 +174,23 @@ describe('clampRatioSliderValue', () => {
     expect(clampRatioSliderValue('')).toBeNull();
     expect(clampRatioSliderValue('  ')).toBeNull();
     expect(clampRatioSliderValue('abc')).toBeNull();
+  });
+});
+
+describe('clampTempSliderValue', () => {
+  it('clamps values to [7, 24] rounded to whole steps', () => {
+    expect(clampTempSliderValue('7')).toBe(7);
+    expect(clampTempSliderValue('24')).toBe(24);
+    expect(clampTempSliderValue('20.6')).toBe(21);
+    expect(clampTempSliderValue('20,4')).toBe(20);
+    expect(clampTempSliderValue('4')).toBe(7);
+    expect(clampTempSliderValue('30')).toBe(24);
+  });
+
+  it('returns null for empty or non-numeric input', () => {
+    expect(clampTempSliderValue('')).toBeNull();
+    expect(clampTempSliderValue('  ')).toBeNull();
+    expect(clampTempSliderValue('abc')).toBeNull();
   });
 });
 

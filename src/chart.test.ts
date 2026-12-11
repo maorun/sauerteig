@@ -316,12 +316,24 @@ describe('chart pointer wiring', () => {
     const formInput = bodyAfter(main, "document.getElementById('form')?.addEventListener('input'");
     expect(formInput).toMatch(/sliderPair\[0\]\.value\s*=\s*sliderPair\[1\]\.value/);
     expect(formInput).toContain('syncSliderFromInput(inputPair[0], inputPair[1])');
+    expect(formInput).toMatch(/tempSliderPair\[0\]\.value\s*=\s*tempSliderPair\[1\]\.value/);
+    expect(formInput).toContain('syncSliderFromInput(tempInputPair[0], tempInputPair[1], clampTempSliderValue)');
+    expect(formInput).toContain('if (e.target === leadHoursEl) syncLeadHoursDisplay();');
+
+    expect(main).toMatch(/const tempPairs[^=]*=\s*\[\s*\[tempEl,\s*tempSliderEl\],\s*\[targetTempEl,\s*targetTempSliderEl\]/);
+    expect(main.indexOf('const fmtNum')).toBeGreaterThanOrEqual(0);
+    expect(main.indexOf('const fmtNum')).toBeLessThan(main.indexOf('if (savedTracker)'));
+    expect(main).toMatch(/else\s*\{[^}]*syncAllRatioSliders\(\)[^}]*syncAllTempSliders\(\)[^}]*syncLeadHoursDisplay\(\)/);
 
     const applyInputs = bodyAfter(main, 'function applyTrackerInputs(');
     expect(applyInputs).toContain('syncAllRatioSliders()');
+    expect(applyInputs).toContain('syncAllTempSliders()');
+    expect(applyInputs).toContain('syncLeadHoursDisplay()');
 
     const targetApply = bodyAfter(main, "tBodyEl.addEventListener('click'");
     expect(targetApply).toContain('syncAllRatioSliders()');
+    expect(targetApply).toContain('syncAllTempSliders()');
+    expect(targetApply).toContain('syncLeadHoursDisplay()');
 
     const startBtn = bodyAfter(main, "$('btn-start').addEventListener('click'");
     expect(startBtn).toContain('recordFeeding(new Date())');

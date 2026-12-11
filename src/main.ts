@@ -61,6 +61,7 @@ import {
 import { nextTab, TAB_NAMES, type TabName } from './tabs';
 import {
   clampRatioSliderValue,
+  clampTempSliderValue,
   type Validated,
   validateAmounts,
   validateFedTime,
@@ -120,6 +121,8 @@ const fmtDuration = (hours: number): string => {
   return `${h} h ${String(m).padStart(2, '0')} min`;
 };
 
+const fmtNum = (n: number): string => n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+
 const toLocalInput = (d: Date): string => {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${String(d.getFullYear()).padStart(4, '0')}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -140,8 +143,12 @@ const ratioPairs: readonly [HTMLInputElement, HTMLInputElement][] = [
   [ratioStarterEl, ratioStarterSliderEl],
 ];
 
-function syncSliderFromInput(inputEl: HTMLInputElement, sliderEl: HTMLInputElement): void {
-  const clamped = clampRatioSliderValue(inputEl.value);
+function syncSliderFromInput(
+  inputEl: HTMLInputElement,
+  sliderEl: HTMLInputElement,
+  clamp: (raw: string) => number | null = clampRatioSliderValue,
+): void {
+  const clamped = clamp(inputEl.value);
   if (clamped !== null) sliderEl.value = String(clamped);
 }
 
@@ -149,8 +156,25 @@ function syncAllRatioSliders(): void {
   for (const [inputEl, sliderEl] of ratioPairs) syncSliderFromInput(inputEl, sliderEl);
 }
 const tempEl = $<HTMLInputElement>('temp');
+const tempSliderEl = $<HTMLInputElement>('temp-slider');
 const targetTempEl = $<HTMLInputElement>('target-temp');
+const targetTempSliderEl = $<HTMLInputElement>('target-temp-slider');
+const tempPairs: readonly [HTMLInputElement, HTMLInputElement][] = [
+  [tempEl, tempSliderEl],
+  [targetTempEl, targetTempSliderEl],
+];
+
+function syncAllTempSliders(): void {
+  for (const [inputEl, sliderEl] of tempPairs) syncSliderFromInput(inputEl, sliderEl, clampTempSliderValue);
+}
+
 const leadHoursEl = $<HTMLInputElement>('lead-hours');
+const leadHoursValueEl = $('lead-hours-value');
+
+function syncLeadHoursDisplay(): void {
+  const hours = Number(leadHoursEl.value);
+  leadHoursValueEl.textContent = `${Number.isFinite(hours) ? fmtNum(hours) : '0'} Std.`;
+}
 const totalEl = $<HTMLInputElement>('total');
 const startEl = $<HTMLInputElement>('start');
 const trackerGoalEl = $<HTMLSelectElement>('tracker-goal');
@@ -195,7 +219,9 @@ function applyTrackerInputs(inputs: TrackerInputs): void {
   syncAllRatioSliders();
   tempEl.value = String(inputs.tempC);
   targetTempEl.value = String(inputs.targetTempC);
+  syncAllTempSliders();
   leadHoursEl.value = String(inputs.leadHours);
+  syncLeadHoursDisplay();
   totalEl.value = String(inputs.totalG);
   trackerGoalEl.value = inputs.goal;
 }
@@ -213,7 +239,11 @@ function focusTrackerResults(): void {
 // An invalid or missing stored set keeps the defaults from the HTML.
 const savedTracker = parseTrackerInputs(store.get(TRACKER_KEY));
 if (savedTracker) applyTrackerInputs(savedTracker);
-else syncAllRatioSliders();
+else {
+  syncAllRatioSliders();
+  syncAllTempSliders();
+  syncLeadHoursDisplay();
+}
 
 // --- Starter inventory ---
 const invGramsEl = $<HTMLInputElement>('inv-grams');
@@ -589,8 +619,17 @@ document.getElementById('form')?.addEventListener('input', (e) => {
     render();
     return;
   }
+  const tempSliderPair = tempPairs.find(([, sliderEl]) => sliderEl === e.target);
+  if (tempSliderPair) {
+    tempSliderPair[0].value = tempSliderPair[1].value;
+    render();
+    return;
+  }
   const inputPair = ratioPairs.find(([inputEl]) => inputEl === e.target);
   if (inputPair) syncSliderFromInput(inputPair[0], inputPair[1]);
+  const tempInputPair = tempPairs.find(([inputEl]) => inputEl === e.target);
+  if (tempInputPair) syncSliderFromInput(tempInputPair[0], tempInputPair[1], clampTempSliderValue);
+  if (e.target === leadHoursEl) syncLeadHoursDisplay();
   if (e.target === flourEl) setFlour(getFlour(flourEl));
   else if (e.target !== startEl) render();
 });
@@ -763,8 +802,6 @@ const setTargetStatus = (text: string): void => {
   if (tStatusEl.textContent !== text) tStatusEl.textContent = text;
 };
 
-const fmtNum = (n: number): string => n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
-
 function showTargetError(msg: string | null): void {
   tErrorEl.hidden = msg === null;
   tErrorEl.textContent = msg ?? '';
@@ -832,7 +869,9 @@ tBodyEl.addEventListener('click', (e) => {
   syncAllRatioSliders();
   tempEl.value = String(o.tempC);
   targetTempEl.value = String(o.tempC);
+  syncAllTempSliders();
   leadHoursEl.value = '0';
+  syncLeadHoursDisplay();
   trackerGoalEl.value = 'peak';
   totalEl.value = tTotalEl.value;
   // The tracker starts at the chosen start time, so its peak matches the target time.
