@@ -50,7 +50,10 @@ describe('index.html structure', () => {
       'inv-warning',
       'btn-inv-refreshed',
       'target-temp',
+      'target-temp-slider',
+      'temp-slider',
       'lead-hours',
+      'lead-hours-value',
       'tracker-goal',
       'btn-start',
       'btn-save-start',
@@ -72,6 +75,12 @@ describe('index.html structure', () => {
         new RegExp(`id="ratio-${part}-slider"[^>]*type="range"[^>]*min="0\\.5"[^>]*max="10"[^>]*step="0\\.1"`),
       );
     }
+    for (const id of ['temp-slider', 'target-temp-slider']) {
+      expect(tracker).toMatch(
+        new RegExp(`id="${id}"[^>]*type="range"[^>]*min="7"[^>]*max="24"[^>]*step="1"`),
+      );
+    }
+    expect(tracker).toMatch(/id="lead-hours"[^>]*type="range"[^>]*min="0"[^>]*max="1\.5"[^>]*step="0\.5"/);
   });
   it('has a fridge panel with duration select, re-feed output and no tracker form', () => {
     const fridge = panel('fridge');

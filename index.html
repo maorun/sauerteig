@@ -71,16 +71,24 @@
           </select>
           <span id="flour-hint" class="hint">Vollkorn- und Roggenmehl gären schneller.</span>
         </label>
-        <label>Starttemperatur (°C)
+        <div class="slider-field">
+          <label for="temp">Starttemperatur (°C)</label>
           <input id="temp" type="number" inputmode="decimal" value="24" min="4" max="38" step="0.5" />
-        </label>
-        <label>Zieltemperatur (°C)
+          <input id="temp-slider" class="range-slider" type="range" min="7" max="24" step="1" value="24" aria-label="Starttemperatur (°C) Slider" />
+        </div>
+        <div class="slider-field">
+          <label for="target-temp">Zieltemperatur (°C)</label>
           <input id="target-temp" type="number" inputmode="decimal" value="24" min="4" max="38" step="0.5" />
-        </label>
-        <label>Anspringzeit (Std.)
-          <input id="lead-hours" type="number" inputmode="decimal" value="0" min="0" max="48" step="0.5" />
+          <input id="target-temp-slider" class="range-slider" type="range" min="7" max="24" step="1" value="24" aria-label="Zieltemperatur (°C) Slider" />
+        </div>
+        <div class="slider-field">
+          <div class="slider-header">
+            <label for="lead-hours">Anspringzeit (Std.)</label>
+            <output id="lead-hours-value" for="lead-hours" class="slider-value">0 Std.</output>
+          </div>
+          <input id="lead-hours" type="range" min="0" max="1.5" step="0.5" value="0" />
           <span class="hint">Zeit bei Starttemperatur vor der kontinuierlichen Abkühlung.</span>
-        </label>
+        </div>
         <label>Gewünschte Menge (g)
           <input id="total" type="number" inputmode="decimal" value="150" min="1" max="1000000" step="1" />
         </label>

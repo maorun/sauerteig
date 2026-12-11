@@ -24,15 +24,28 @@ export const RATIO_SLIDER_MIN = 0.5;
 export const RATIO_SLIDER_MAX = 10;
 export const RATIO_SLIDER_STEP = 0.1;
 
-/** Clamps a ratio text input to the slider range [0.5, 10], returning null for non-numeric input. */
-export function clampRatioSliderValue(raw: string): number | null {
+export const TEMP_SLIDER_MIN = 7;
+export const TEMP_SLIDER_MAX = 24;
+export const TEMP_SLIDER_STEP = 1;
+
+function clampSliderValue(raw: string, min: number, max: number, step: number): number | null {
   const trimmed = raw.trim().replace(',', '.');
   if (trimmed === '') return null;
   const n = Number(trimmed);
   if (!Number.isFinite(n)) return null;
-  const clamped = Math.min(RATIO_SLIDER_MAX, Math.max(RATIO_SLIDER_MIN, n));
-  const stepFactor = Math.round(1 / RATIO_SLIDER_STEP);
+  const clamped = Math.min(max, Math.max(min, n));
+  const stepFactor = Math.round(1 / step);
   return Math.round(clamped * stepFactor) / stepFactor;
+}
+
+/** Clamps a ratio text input to the slider range [0.5, 10], returning null for non-numeric input. */
+export function clampRatioSliderValue(raw: string): number | null {
+  return clampSliderValue(raw, RATIO_SLIDER_MIN, RATIO_SLIDER_MAX, RATIO_SLIDER_STEP);
+}
+
+/** Clamps a temperature text input to the slider range [7, 24], returning null for non-numeric input. */
+export function clampTempSliderValue(raw: string): number | null {
+  return clampSliderValue(raw, TEMP_SLIDER_MIN, TEMP_SLIDER_MAX, TEMP_SLIDER_STEP);
 }
 
 export function validateRatio(flour: string, water: string, starter: string): Validated<Ratio> {
