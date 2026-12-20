@@ -59,6 +59,7 @@ import {
   type TrackerPreset,
 } from './presets';
 import { nextTab, TAB_NAMES, type TabName } from './tabs';
+import { getPeakGuide, renderPeakSvg } from './peak-guide';
 import {
   clampRatioSliderValue,
   clampTempSliderValue,
@@ -601,11 +602,23 @@ function render(): void {
   tick = window.setInterval(update, 1000);
 }
 
+function renderPeakGuide(flour: FlourType): void {
+  const guide = getPeakGuide(flour);
+  $('peak-guide-flour').textContent = guide.label;
+  $('peak-guide-visual').innerHTML = renderPeakSvg(flour);
+  $('peak-guide-volume').textContent = guide.volumeHint;
+  $('peak-guide-surface').textContent = guide.surface;
+  $('peak-guide-bubbles').textContent = guide.bubbles;
+  $('peak-guide-aroma').textContent = guide.aroma;
+  $('peak-guide-tip').textContent = guide.tip;
+}
+
 // Both flour selects stay in sync, and each change updates both calculators.
 function setFlour(flour: FlourType, rerender = true): void {
   flourEl.value = flour;
   tFlourEl.value = flour;
   store.set(flour, FLOUR_KEY);
+  renderPeakGuide(flour);
   if (!rerender) return;
   render();
   renderTarget();
@@ -1043,6 +1056,7 @@ presetFormEl.addEventListener('submit', (e) => {
 
 updateNotifyUi();
 renderPresets();
+renderPeakGuide(getFlour(flourEl));
 render();
 renderFridge();
 renderLog();
